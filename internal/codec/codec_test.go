@@ -57,6 +57,24 @@ func TestJSONCodecRoundTripAndTopLevelHandling(t *testing.T) {
 	}
 }
 
+func TestJSONCodecAcceptsBOMAndRejectsInvalidUTF8(t *testing.T) {
+	for _, input := range [][]byte{
+		[]byte(`{"name":"record"}`),
+		append([]byte{0xef, 0xbb, 0xbf}, []byte(`{"name":"record"}`)...),
+	} {
+		if _, err := (JSONCodec{}).Decode(input, DecodeOptions{}); err != nil {
+			t.Errorf("Decode(%q) returned error: %v", input, err)
+		}
+	}
+
+	input := []byte{'{', '"', 'n', '"', ':', '"', 0xff, '"', '}'}
+	for _, strict := range []bool{false, true} {
+		if _, err := (JSONCodec{}).Decode(input, DecodeOptions{Strict: strict}); err == nil {
+			t.Errorf("Decode(invalid UTF-8, strict=%t) succeeded", strict)
+		}
+	}
+}
+
 func TestJSONCodecRoundTripsLiteralUnicodeEscapeText(t *testing.T) {
 	input := []byte(`{"separator":"\\u2028","paragraph":"\\u2029"}`)
 	decoded, err := (JSONCodec{}).Decode(input, DecodeOptions{})

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"unicode/utf8"
 
 	"filebase/internal/model"
 )
@@ -16,6 +17,11 @@ type JSONCodec struct{}
 var _ Codec = JSONCodec{}
 
 func (JSONCodec) Decode(data []byte, options DecodeOptions) (DecodeResult, error) {
+	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+	if !utf8.Valid(data) {
+		return DecodeResult{}, errors.New("decode JSON: invalid UTF-8 input")
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 
