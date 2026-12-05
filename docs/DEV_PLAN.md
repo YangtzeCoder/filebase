@@ -60,9 +60,10 @@ filebase/
 - **交付物**：
   - `model`：保序对象 `OrderedObject` 与 6 种统一类型（`Null`、`Bool`、`Number`、`String`、`Array`、`Object`），支持点分路径读写、同级原地重命名、跨级移动、深拷贝与逻辑等值比较。
   - `codec`：
+    - 各格式编解码器实现统一的 `Codec` 解码/编码接口；解码结果显式区分有效但应忽略的输入，格式选择由调用方负责。
     - **JSON**：顶层非 Object 识别（默认静默忽略、`strict` 下报错）、保序 2 空格输出、中文不转义。
     - **YAML**：基于 `yaml.Node` 严格解析（`yes`/`no`/`on`/`off` 与无引号日期保留为字符串，拒绝旧版八进制），保序 2 空格输出。
-    - **Markdown Front Matter**：首行 `---` 至闭合 `---` 边界解析，空 Front Matter 解析为 `{}`，**分离并原样保留 Body 字节切片**。
+    - **Markdown Front Matter**：首行 `---` 至闭合 `---` 边界解析，空 Front Matter 解析为 `{}`，以 `Document` 分离结构化数据与原样 `Body` 字节切片；具体表示和正文边界以 [PRD.md 第 4.6 节](./PRD.md#46-异常与边界场景规则) 为准。
     - **TOML**：原生日期时间转 ISO-8601 字符串，写回保序并拦截 `null` 值。
 - **验证重点**：四格式往返（Round-trip）Key 顺序测试、YAML 1.2 边界测试、MD 正文字节级对比测试。
 
