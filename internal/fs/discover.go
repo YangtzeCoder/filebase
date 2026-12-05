@@ -93,7 +93,7 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 		}
 		depth := strings.Count(relative, "/") + 1
 		if entry.IsDir() {
-			if isDefaultExcludedDir(entry.Name()) && len(options.Include) == 0 {
+			if isDefaultExcludedDir(entry.Name()) && !includeTargetsDefaultExcludedDir(options.Include, relative) {
 				return filepath.SkipDir
 			}
 			if options.MaxDepth > 0 && depth >= options.MaxDepth {
@@ -223,6 +223,24 @@ func matchesAny(patterns []string, path string, defaultValue bool) bool {
 
 func isDefaultExcludedDir(name string) bool {
 	return name == ".git" || name == "node_modules"
+}
+
+func includeTargetsDefaultExcludedDir(patterns []string, relativePath string) bool {
+	pathSegments := strings.Split(relativePath, "/")
+	name := pathSegments[len(pathSegments)-1]
+	for _, pattern := range patterns {
+		patternSegments := strings.Split(pattern, "/")
+		for i, segment := range patternSegments {
+			if segment == name {
+				prefix := strings.Join(patternSegments[:i+1], "/")
+				matched, err := doublestar.Match(prefix, relativePath)
+				if err == nil && matched {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func isFilebaseRelativePath(path string) bool {

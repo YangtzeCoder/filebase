@@ -112,37 +112,79 @@ func TestDiscoverFiltersAndSortsFiles(t *testing.T) {
 	}
 }
 
+func TestDiscoverIncludeDoesNotDisableDefaultExcludedDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{
+		"a.json",
+		".git/config.json",
+		"node_modules/package.json",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitDir := filepath.Join(root, ".git")
+	if err := os.Chmod(gitDir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(gitDir, 0o755); err != nil {
+			t.Errorf("restore .git permissions: %v", err)
+		}
+	})
+
+	for _, pattern := range []string{"a.json", "**/*.json"} {
+		files, err := Discover(root, DiscoverOptions{Include: []string{pattern}})
+		if err != nil {
+			t.Errorf("Discover with include %q: %v", pattern, err)
+			continue
+		}
+		if len(files) != 1 || files[0].RelativePath != "a.json" {
+			t.Errorf("include %q discovered %+v, want only a.json", pattern, files)
+		}
+	}
+}
+
 func TestDiscoverIncludeCanSelectDefaultExcludedDirectory(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, ".git", "config.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	filebasePath := filepath.Join(root, ".filebase", "config.json")
-	if err := os.MkdirAll(filepath.Dir(filebasePath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filebasePath, []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{
+		".git/config.json",
+		"node_modules/package.json",
+		".filebase/config.json",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	files, err := Discover(root, DiscoverOptions{Include: []string{"**/.git/config.json"}})
+	for pattern, want := range map[string]string{
+		".git/**/*.json":         ".git/config.json",
+		"node_modules/**/*.json": "node_modules/package.json",
+	} {
+		files, err := Discover(root, DiscoverOptions{Include: []string{pattern}})
+		if err != nil {
+			t.Errorf("Discover with include %q: %v", pattern, err)
+			continue
+		}
+		if len(files) != 1 || files[0].RelativePath != want {
+			t.Errorf("explicit include %q discovered %+v, want %s", pattern, files, want)
+		}
+	}
+
+	insideGit, err := Discover(filepath.Join(root, ".git"), DiscoverOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 || files[0].RelativePath != ".git/config.json" {
-		t.Fatalf("explicit include did not select default-excluded path: %+v", files)
-	}
-
-	permanent, err := Discover(root, DiscoverOptions{Include: []string{"**/*.json"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(permanent) != 1 || permanent[0].RelativePath != ".git/config.json" {
-		t.Fatalf("explicit include did not preserve permanent .filebase exclusion: %+v", permanent)
+	if len(insideGit) != 1 || insideGit[0].RelativePath != "config.json" {
+		t.Fatalf("explicit .git root discovered %+v, want config.json", insideGit)
 	}
 }
 
