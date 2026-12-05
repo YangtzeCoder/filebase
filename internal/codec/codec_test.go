@@ -219,6 +219,52 @@ func TestTOMLCodecRoundTripAndNullRejection(t *testing.T) {
 	}
 }
 
+func TestTOMLCodecNumberRange(t *testing.T) {
+	for _, number := range []string{
+		"9223372036854775808",
+		"-9223372036854775809",
+		"1e309",
+	} {
+		t.Run("reject_"+number, func(t *testing.T) {
+			value, err := model.Number(number)
+			if err != nil {
+				t.Fatal(err)
+			}
+			object := model.NewOrderedObject()
+			object.Set("value", value)
+			if _, err := (TOMLCodec{}).Encode(model.NewDocument(*object, nil)); err == nil {
+				t.Fatalf("TOML accepted out-of-range number %s", number)
+			}
+		})
+	}
+
+	object := model.NewOrderedObject()
+	for key, number := range map[string]string{
+		"max_int":   "9223372036854775807",
+		"min_int":   "-9223372036854775808",
+		"float":     "1.25",
+		"max_float": "1e308",
+	} {
+		value, err := model.Number(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		object.Set(key, value)
+	}
+	document := model.NewDocument(*object, nil)
+	encoded, err := (TOMLCodec{}).Encode(document)
+	if err != nil {
+		t.Fatalf("encode in-range numbers: %v", err)
+	}
+	decoded, err := (TOMLCodec{}).Decode(encoded, DecodeOptions{})
+	if err != nil {
+		t.Fatalf("decode in-range numbers: %v", err)
+	}
+	if !document.Data.Equal(&decoded.Document.Data) {
+		t.Fatalf("TOML round trip changed in-range numbers:\n%s", encoded)
+	}
+}
+
 // 测试格式编解码器拒绝不属于该格式的数据。
 func TestCodecsRejectUnsupportedDocumentBody(t *testing.T) {
 	document := model.Document{Body: []byte("body")}

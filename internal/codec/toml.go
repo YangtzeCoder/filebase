@@ -258,6 +258,17 @@ func writeTOMLValue(output *bytes.Buffer, value model.Value, path string) error 
 		output.WriteString(strconv.FormatBool(boolean))
 	case model.NumberKind:
 		number, _ := value.NumberValue()
+		if strings.ContainsAny(number, ".eE") {
+			parsed, err := strconv.ParseFloat(number, 64)
+			if err != nil {
+				return fmt.Errorf("TOML number at %q is out of range: %w", path, err)
+			}
+			if math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+				return fmt.Errorf("TOML number at %q must be finite", path)
+			}
+		} else if _, err := strconv.ParseInt(number, 10, 64); err != nil {
+			return fmt.Errorf("TOML integer at %q is out of range: %w", path, err)
+		}
 		output.WriteString(number)
 	case model.StringKind:
 		text, _ := value.StringValue()
