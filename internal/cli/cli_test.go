@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -526,6 +527,76 @@ func TestExecQuerySupportsAllStructuredFormats(t *testing.T) {
 		if record["_path"] != want[index].path || record["_format"] != want[index].format || record["name"] != want[index].name {
 			t.Errorf("record %d = %#v, want %+v", index, record, want[index])
 		}
+	}
+}
+
+func TestExecUpdateErrorCodesUseTypedErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		file      string
+		data      string
+		operation string
+		wantCode  string
+	}{
+		{
+			name:      "nullable path conflict",
+			file:      "record.json",
+			data:      `{"nullable":0}`,
+			operation: `{"op":"set","path":"nullable.member","value":1}`,
+			wantCode:  "path_conflict",
+		},
+		{
+			name:      "scalar path conflict",
+			file:      "record.json",
+			data:      `{"scalar":0}`,
+			operation: `{"op":"set","path":"scalar.member","value":1}`,
+			wantCode:  "path_conflict",
+		},
+		{
+			name:      "target path conflict",
+			file:      "record.json",
+			data:      `{"target_dir":0}`,
+			operation: `{"op":"set","path":"target_dir.member","value":1}`,
+			wantCode:  "path_conflict",
+		},
+		{
+			name:      "null value in TOML field named target",
+			file:      "target.toml",
+			data:      "nullable_target = 0\n",
+			operation: `{"op":"set","path":"nullable_target","value":null}`,
+			wantCode:  "unsupported_null",
+		},
+		{
+			name:      "rename conflict with null and target in key",
+			file:      "record.json",
+			data:      `{"source":1,"null_target":2}`,
+			operation: `{"op":"rename","from":"source","to":"null_target"}`,
+			wantCode:  "rename_conflict",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTestFile(t, filepath.Join(root, test.file), test.data)
+			request := fmt.Sprintf(
+				`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":%q,"ops":[%s]}]}`,
+				test.file, test.operation,
+			)
+			response := runExec(t, root, request)
+			if response.Status != "failed" || len(response.Results) != 1 {
+				t.Fatalf("update response = %+v", response)
+			}
+			var result struct {
+				Errors []errs.Error `json:"errors"`
+			}
+			if err := json.Unmarshal(response.Results[0], &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Errors) != 1 || string(result.Errors[0].Code) != test.wantCode {
+				t.Fatalf("update errors = %+v, want code %q", result.Errors, test.wantCode)
+			}
+		})
 	}
 }
 

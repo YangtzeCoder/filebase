@@ -19,6 +19,8 @@ type TOMLCodec struct{}
 
 var _ Codec = TOMLCodec{}
 
+var ErrUnsupportedNull = errors.New("TOML does not support null")
+
 func (TOMLCodec) Decode(data []byte, _ DecodeOptions) (DecodeResult, error) {
 	raw := make(map[string]interface{})
 	metadata, err := toml.Decode(string(data), &raw)
@@ -109,7 +111,7 @@ func orderedTOMLKeys(raw map[string]interface{}, prefix []string, keys []toml.Ke
 func decodeTOMLValue(raw interface{}, path, keyPath []string, keys []toml.Key) (model.Value, error) {
 	switch value := raw.(type) {
 	case nil:
-		return model.Value{}, fmt.Errorf("TOML value at %q is null", strings.Join(path, "."))
+		return model.Value{}, fmt.Errorf("%w at %q", ErrUnsupportedNull, strings.Join(path, "."))
 	case bool:
 		return model.Bool(value), nil
 	case int64:
@@ -252,7 +254,7 @@ func formatTOMLTime(value time.Time) string {
 func writeTOMLValue(output *bytes.Buffer, value model.Value, path string) error {
 	switch value.Kind() {
 	case model.NullKind:
-		return fmt.Errorf("TOML does not support null at %q", path)
+		return fmt.Errorf("%w at %q", ErrUnsupportedNull, path)
 	case model.BoolKind:
 		boolean, _ := value.BoolValue()
 		output.WriteString(strconv.FormatBool(boolean))

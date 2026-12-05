@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -270,13 +271,12 @@ func queryErrorCode(err error) string {
 }
 
 func updateErrorCode(err error) string {
-	message := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(message, "null"):
+	case errors.Is(err, codec.ErrUnsupportedNull):
 		return "unsupported_null"
-	case strings.Contains(message, "destination") || strings.Contains(message, "target"):
+	case errors.Is(err, update.ErrRenameConflict):
 		return "rename_conflict"
-	case strings.Contains(message, "path type conflict") || strings.Contains(message, "cannot traverse"):
+	case errors.Is(err, model.ErrPathTypeConflict):
 		return "path_conflict"
 	default:
 		return "file_error"

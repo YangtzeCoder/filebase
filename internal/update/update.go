@@ -2,6 +2,7 @@ package update
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"filebase/internal/codec"
@@ -9,6 +10,8 @@ import (
 	"filebase/internal/model"
 	"filebase/internal/output"
 )
+
+var ErrRenameConflict = errors.New("rename target already exists")
 
 // Operation describes one ordered field mutation.
 type Operation struct {
@@ -221,7 +224,7 @@ func applyOperation(object *model.OrderedObject, operation Operation) (output.Ch
 			return output.ChangeOp{}, false, err
 		}
 		if targetExists && !operation.Overwrite {
-			return output.ChangeOp{}, false, fmt.Errorf("destination %q already exists", operation.To)
+			return output.ChangeOp{}, false, fmt.Errorf("%w: %q", ErrRenameConflict, operation.To)
 		}
 		if targetExists {
 			if _, _, err := object.DeletePath(operation.To); err != nil {
