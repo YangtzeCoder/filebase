@@ -1,0 +1,209 @@
+package fs
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"filebase/internal/model"
+)
+
+func TestReadFileRemovesBOMAndPreservesCRLF(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	input := append([]byte{0xef, 0xbb, 0xbf}, []byte("{\r\n  \"name\": \"record\"\r\n}\r\n")...)
+	if err := os.WriteFile(path, input, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := input[3:]; !bytes.Equal(got, want) {
+		t.Fatalf("ReadFile() = %q, want %q", got, want)
+	}
+}
+
+func TestWriteFileAtomicReplacesAndPreservesMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	if err := os.WriteFile(path, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := WriteFileAtomic(path, []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "new\n" {
+		t.Fatalf("file contents = %q, want %q", got, "new\n")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := info.Mode().Perm(), os.FileMode(0o640); got != want {
+		t.Fatalf("file mode = %04o, want %04o", got, want)
+	}
+
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("left temporary files behind: %v", entries)
+	}
+}
+
+func TestDiscoverFiltersAndSortsFiles(t *testing.T) {
+	root := t.TempDir()
+	for name, contents := range map[string]string{
+		"z.json":                          `{}`,
+		"a.md":                            "---\n---\n",
+		"data/nested/b.yml":               "name: b\n",
+		"data/c.toml":                     "name = \"c\"\n",
+		".git/ignored.json":               `{}`,
+		"node_modules/ignored.json":       `{}`,
+		".filebase/config.json":           `{}`,
+		"data/.filebase/also-ignored.yml": "name: ignored\n",
+		"readme.txt":                      "text",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files, err := Discover(root, DiscoverOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(files))
+	for i, file := range files {
+		got[i] = file.RelativePath
+	}
+	want := []string{"a.md", "data/c.toml", "data/nested/b.yml", "z.json"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("discovered paths = %v, want %v", got, want)
+	}
+
+	filtered, err := Discover(root, DiscoverOptions{
+		Format:  "yaml",
+		Include: []string{"data/**/*.yml"},
+		Exclude: []string{"**/nested/**"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered) != 0 {
+		t.Fatalf("filtered files = %+v, want none", filtered)
+	}
+}
+
+func TestDiscoverIncludeCanSelectDefaultExcludedDirectory(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".git", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	filebasePath := filepath.Join(root, ".filebase", "config.json")
+	if err := os.MkdirAll(filepath.Dir(filebasePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filebasePath, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := Discover(root, DiscoverOptions{Include: []string{"**/.git/config.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].RelativePath != ".git/config.json" {
+		t.Fatalf("explicit include did not select default-excluded path: %+v", files)
+	}
+
+	permanent, err := Discover(root, DiscoverOptions{Include: []string{"**/*.json"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(permanent) != 1 || permanent[0].RelativePath != ".git/config.json" {
+		t.Fatalf("explicit include did not preserve permanent .filebase exclusion: %+v", permanent)
+	}
+}
+
+func TestDiscoverDepthAndSingleFileRoot(t *testing.T) {
+	root := t.TempDir()
+	filesToCreate := []string{"one.json", "sub/two.json", "sub/deep/three.json"}
+	for _, name := range filesToCreate {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files, err := Discover(root, DiscoverOptions{MaxDepth: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].RelativePath != "one.json" {
+		t.Fatalf("max_depth=1 files = %+v", files)
+	}
+
+	single, err := Discover(filepath.Join(root, "sub/two.json"), DiscoverOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(single) != 1 || single[0].RelativePath != "two.json" {
+		t.Fatalf("single-file root = %+v", single)
+	}
+}
+
+func TestMetadataAndWithMetadata(t *testing.T) {
+	file := File{RelativePath: "data/item.json", Format: FormatJSON}
+	data := model.NewOrderedObject()
+	data.Set("_path", model.String("payload"))
+	data.Set("name", model.String("item"))
+
+	got := file.WithMetadata(*data)
+	for key, want := range map[string]string{
+		"_path":   "data/item.json",
+		"_dir":    "data",
+		"_name":   "item.json",
+		"_format": "json",
+	} {
+		value, ok := got.Get(key)
+		text, isString := value.StringValue()
+		if !ok || !isString || text != want {
+			t.Errorf("%s = (%q, %v), want %q", key, text, ok, want)
+		}
+	}
+	if value, ok := data.Get("_path"); !ok || !value.Equal(model.String("payload")) {
+		t.Fatal("WithMetadata mutated the original data")
+	}
+}
+
+func TestDiscoverRejectsInvalidFilters(t *testing.T) {
+	root := t.TempDir()
+	for _, options := range []DiscoverOptions{
+		{Format: "xml"},
+		{Include: []string{"["}},
+		{MaxDepth: -1},
+	} {
+		if _, err := Discover(root, options); err == nil {
+			t.Errorf("Discover(%+v) succeeded, want validation error", options)
+		}
+	}
+}
