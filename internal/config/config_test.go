@@ -214,6 +214,21 @@ func TestSetUnsetAndAtomicWrite(t *testing.T) {
 	}
 }
 
+func TestUnsetMissingQueryKeyPreservesEmptyQuery(t *testing.T) {
+	object := mustObject(t, `{"query":{}}`)
+
+	updated, changed, err := Unset(*object, "query.sort")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed {
+		t.Fatal("Unset() reported a change for a missing query key")
+	}
+	if !updated.Equal(object) {
+		t.Fatalf("Unset() = %v, want unchanged config %v", updated, object)
+	}
+}
+
 func TestMergeHonorsSourcePrecedenceAndWholeListOverride(t *testing.T) {
 	configValues := *mustObject(t, `{
 		"format":"json",

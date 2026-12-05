@@ -223,10 +223,12 @@ func Unset(object model.OrderedObject, key string) (*model.OrderedObject, bool, 
 	if err != nil {
 		return nil, false, fmt.Errorf("unset config key %q: %w", key, err)
 	}
-	if queryValue, exists := updated.Get("query"); exists {
-		query, ok := queryValue.ObjectValue()
-		if ok && query.Len() == 0 {
-			updated.Delete("query")
+	if changed {
+		if queryValue, exists := updated.Get("query"); exists {
+			query, ok := queryValue.ObjectValue()
+			if ok && query.Len() == 0 {
+				updated.Delete("query")
+			}
 		}
 	}
 	if err := Validate(*updated); err != nil {
