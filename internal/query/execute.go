@@ -67,10 +67,11 @@ func Execute(records []*model.OrderedObject, options Options) (Result, error) {
 
 	sortRecords(matched, sortFields)
 	start := min(options.Offset, len(matched))
-	end := len(matched)
-	if options.Limit != nil {
-		end = min(end, start+*options.Limit)
+	remaining := len(matched) - start
+	if options.Limit != nil && *options.Limit < remaining {
+		remaining = *options.Limit
 	}
+	end := start + remaining
 	projected := make([]*model.OrderedObject, 0, end-start)
 	for _, record := range matched[start:end] {
 		result, err := project(record, options.Select, options.HasSelect)

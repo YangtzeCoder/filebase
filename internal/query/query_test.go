@@ -1,6 +1,7 @@
 package query
 
 import (
+	"math"
 	"reflect"
 	"testing"
 
@@ -118,6 +119,37 @@ func TestExecuteSortPaginationAndProjection(t *testing.T) {
 	}
 	if count.Total != 3 || count.Records != nil {
 		t.Fatalf("count result = %+v, want total 3 and no records", count)
+	}
+}
+
+func TestExecutePaginationWithMaxIntLimit(t *testing.T) {
+	records := []*model.OrderedObject{
+		mustRecord(t, `{"_path":"a.json"}`),
+		mustRecord(t, `{"_path":"b.json"}`),
+	}
+	limit := math.MaxInt
+	for _, test := range []struct {
+		name       string
+		offset     int
+		wantPaths  []string
+		wantReturn int
+	}{
+		{name: "nonzero offset", offset: 1, wantPaths: []string{"b.json"}, wantReturn: 1},
+		{name: "offset at end", offset: 2, wantPaths: []string{}, wantReturn: 0},
+		{name: "offset beyond end", offset: 3, wantPaths: []string{}, wantReturn: 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := Execute(records, Options{Offset: test.offset, Limit: &limit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Total != len(records) || result.Returned != test.wantReturn {
+				t.Fatalf("counts = (%d, %d), want (%d, %d)", result.Total, result.Returned, len(records), test.wantReturn)
+			}
+			if got := recordPaths(result.Records); !reflect.DeepEqual(got, test.wantPaths) {
+				t.Fatalf("page paths = %v, want %v", got, test.wantPaths)
+			}
+		})
 	}
 }
 
