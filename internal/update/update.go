@@ -128,24 +128,33 @@ func ProcessFile(path string, fileCodec codec.Codec, options FileOptions) (FileR
 	if decoded.Ignored {
 		return FileResult{Ignored: true}, nil
 	}
-	document, changes, modified, err := Apply(decoded.Document, options.Ops)
+	result, encoded, err := PrepareDocument(decoded.Document, fileCodec, options.Ops)
 	if err != nil {
-		return FileResult{}, fmt.Errorf("update file %q: %w", path, err)
+		return FileResult{}, fmt.Errorf("prepare update for %q: %w", path, err)
 	}
-	if !modified {
-		return FileResult{Unchanged: true}, nil
-	}
-	encoded, err := fileCodec.Encode(document)
-	if err != nil {
-		return FileResult{}, fmt.Errorf("encode updated file %q: %w", path, err)
-	}
-	if options.DryRun {
-		return FileResult{Modified: true, Changes: changes}, nil
+	if !result.Modified || options.DryRun {
+		return result, nil
 	}
 	if err := fs.WriteFileAtomic(path, encoded, 0o600); err != nil {
 		return FileResult{}, fmt.Errorf("write updated file %q: %w", path, err)
 	}
-	return FileResult{Modified: true, Changes: changes}, nil
+	return result, nil
+}
+
+// PrepareDocument applies operations and encodes a modified document without writing it.
+func PrepareDocument(document model.Document, fileCodec codec.Codec, operations []Operation) (FileResult, []byte, error) {
+	updated, changes, modified, err := Apply(document, operations)
+	if err != nil {
+		return FileResult{}, nil, err
+	}
+	if !modified {
+		return FileResult{Unchanged: true}, nil, nil
+	}
+	encoded, err := fileCodec.Encode(updated)
+	if err != nil {
+		return FileResult{}, nil, fmt.Errorf("encode updated document: %w", err)
+	}
+	return FileResult{Modified: true, Changes: changes}, encoded, nil
 }
 
 func applyOperation(object *model.OrderedObject, operation Operation) (output.ChangeOp, bool, error) {

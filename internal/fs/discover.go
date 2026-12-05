@@ -41,17 +41,8 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 	if root == "" {
 		return nil, fmt.Errorf("root path is empty")
 	}
-	if options.MaxDepth < 0 {
-		return nil, fmt.Errorf("max_depth cannot be negative")
-	}
-	if err := validateFormatFilter(options.Format); err != nil {
+	if err := ValidateDiscoveryOptions(options); err != nil {
 		return nil, err
-	}
-	if err := validatePatterns(options.Include); err != nil {
-		return nil, fmt.Errorf("invalid include pattern: %w", err)
-	}
-	if err := validatePatterns(options.Exclude); err != nil {
-		return nil, fmt.Errorf("invalid exclude pattern: %w", err)
 	}
 
 	absoluteRoot, err := filepath.Abs(filepath.Clean(NormalizePath(root)))
@@ -122,6 +113,23 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 		return files[i].RelativePath < files[j].RelativePath
 	})
 	return files, nil
+}
+
+// ValidateDiscoveryOptions checks filters without scanning the target directory.
+func ValidateDiscoveryOptions(options DiscoverOptions) error {
+	if options.MaxDepth < 0 {
+		return fmt.Errorf("max_depth cannot be negative")
+	}
+	if err := validateFormatFilter(options.Format); err != nil {
+		return err
+	}
+	if err := validatePatterns(options.Include); err != nil {
+		return fmt.Errorf("invalid include pattern: %w", err)
+	}
+	if err := validatePatterns(options.Exclude); err != nil {
+		return fmt.Errorf("invalid exclude pattern: %w", err)
+	}
+	return nil
 }
 
 // NormalizePath accepts either slash style and converts it to the host path convention.

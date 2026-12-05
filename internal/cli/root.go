@@ -4,10 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"filebase/internal/errs"
+	"filebase/internal/fs"
 	"filebase/internal/output"
 )
 
@@ -22,6 +25,20 @@ func Execute(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return 0, nil
 	}
 
+	var collected interface {
+		Error() string
+		Errors() []errs.Error
+	}
+	if errors.As(err, &collected) {
+		writeErr := output.Write(stdout, output.Response{
+			Status: output.StatusFailed,
+			Errors: collected.Errors(),
+		})
+		if writeErr != nil {
+			return 1, fmt.Errorf("write error response: %w", writeErr)
+		}
+		return output.ExitCode(output.StatusFailed), nil
+	}
 	var appErr errs.Error
 	if !errors.As(err, &appErr) {
 		appErr = errs.New(errs.CodeInvalidArg, "args", err.Error())
@@ -38,6 +55,7 @@ func Execute(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 }
 
 func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
+	workdir := "."
 	root := &cobra.Command{
 		Use:           "filebase",
 		Short:         "Query and update structured text files",
@@ -47,27 +65,48 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
+		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+			resolved, err := validateWorkdir(workdir)
+			if err != nil {
+				return err
+			}
+			workdir = resolved
+			return nil
+		},
 	}
+	root.SetVersionTemplate("{\"status\":\"ok\",\"version\":\"{{.Version}}\"}\n")
+	root.PersistentFlags().StringVarP(&workdir, "workdir", "C", ".", "Working directory")
 	root.SetIn(stdin)
 	root.SetOut(stdout)
 	root.SetErr(io.Discard)
 	root.AddCommand(
-		newPlaceholder("exec", "Run a JSON request"),
-		newPlaceholder("config", "Manage project configuration"),
+		newExecCommand(func() string { return workdir }),
+		newConfigCommand(func() string { return workdir }),
 	)
 	return root
 }
 
-func newPlaceholder(name, short string) *cobra.Command {
-	return &cobra.Command{
-		Use:   name,
-		Short: short,
-		Args:  cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				return cmd.Help()
-			}
-			return errs.New(errs.CodeNotImplemented, "args", name+" is not implemented yet")
-		},
+func validateWorkdir(workdir string) (string, error) {
+	if workdir == "" {
+		return "", errs.New(errs.Code("invalid_workdir"), "--workdir", "workdir must not be empty")
 	}
+	absolute, err := filepath.Abs(filepath.Clean(fs.NormalizePath(workdir)))
+	if err != nil {
+		return "", errs.New(errs.Code("invalid_workdir"), "--workdir", fmt.Sprintf("cannot resolve workdir %q: %v", workdir, err))
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return "", errs.New(errs.Code("invalid_workdir"), "--workdir", fmt.Sprintf("workdir %q cannot be accessed: %v", workdir, err))
+	}
+	if !info.IsDir() {
+		return "", errs.New(errs.Code("invalid_workdir"), "--workdir", fmt.Sprintf("workdir %q is not a directory", workdir))
+	}
+	directory, err := os.Open(absolute)
+	if err != nil {
+		return "", errs.New(errs.Code("invalid_workdir"), "--workdir", fmt.Sprintf("workdir %q cannot be accessed: %v", workdir, err))
+	}
+	if err := directory.Close(); err != nil {
+		return "", errs.New(errs.Code("invalid_workdir"), "--workdir", fmt.Sprintf("close workdir %q: %v", workdir, err))
+	}
+	return absolute, nil
 }

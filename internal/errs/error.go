@@ -1,5 +1,7 @@
 package errs
 
+import "strings"
+
 type Code string
 
 const (
@@ -34,4 +36,12 @@ func (c *Collector) Errors() []Error {
 		return nil
 	}
 	return append([]Error(nil), c.errors...)
+}
+
+func (c *Collector) Error() string {
+	messages := make([]string, len(c.errors))
+	for index, err := range c.errors {
+		messages[index] = err.Error()
+	}
+	return strings.Join(messages, "; ")
 }
