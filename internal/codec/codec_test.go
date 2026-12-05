@@ -148,6 +148,29 @@ func TestYAMLCodecSchemaAndRoundTrip(t *testing.T) {
 	}
 }
 
+func TestYAMLCodecRejectsDuplicateAndCollidingKeys(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{name: "duplicate", input: "a: 1\na: 2\n"},
+		{name: "scalar key collision", input: "1: number\n\"1\": string\n"},
+		{name: "nested duplicate", input: "outer:\n  a: 1\n  a: 2\n"},
+		{name: "nested scalar key collision", input: "outer:\n  1: number\n  \"1\": string\n"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			for _, strict := range []bool{false, true} {
+				result, err := (YAMLCodec{}).Decode([]byte(test.input), DecodeOptions{Strict: strict})
+				if err == nil {
+					t.Errorf("Decode(strict=%t) = (%+v, nil), want duplicate-key error", strict, result)
+				}
+			}
+		})
+	}
+}
+
 // 测试 Front Matter 边界及正文的字节级保留。
 func TestMarkdownCodecPreservesBodyBytes(t *testing.T) {
 	body := []byte("# 标题\r\n\r\n```text\r\n---\r\n```\r\n末尾")
@@ -181,6 +204,29 @@ func TestMarkdownCodecPreservesBodyBytes(t *testing.T) {
 	}
 	if _, err := (MarkdownCodec{}).Decode([]byte("---\ntitle: incomplete\n"), DecodeOptions{}); err == nil {
 		t.Fatal("Markdown accepted unterminated Front Matter")
+	}
+}
+
+func TestMarkdownCodecRejectsDuplicateFrontMatterKeys(t *testing.T) {
+	inputs := []struct {
+		name string
+		yaml string
+	}{
+		{name: "duplicate", yaml: "a: 1\na: 2\n"},
+		{name: "scalar key collision", yaml: "1: number\n\"1\": string\n"},
+		{name: "nested duplicate", yaml: "outer:\n  a: 1\n  a: 2\n"},
+	}
+
+	for _, input := range inputs {
+		t.Run(input.name, func(t *testing.T) {
+			document := []byte("---\n" + input.yaml + "---\nbody")
+			for _, strict := range []bool{false, true} {
+				result, err := (MarkdownCodec{}).Decode(document, DecodeOptions{Strict: strict})
+				if err == nil {
+					t.Errorf("Decode(strict=%t) = (%+v, nil), want duplicate-key error", strict, result)
+				}
+			}
+		})
 	}
 }
 

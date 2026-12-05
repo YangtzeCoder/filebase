@@ -115,6 +115,9 @@ func decodeYAMLNode(node *yaml.Node, ancestors map[*yaml.Node]bool) (model.Value
 			if keyNode.Kind != yaml.ScalarNode {
 				return model.Value{}, errors.New("YAML object keys must be scalars")
 			}
+			if _, exists := object.Get(keyNode.Value); exists {
+				return model.Value{}, fmt.Errorf("duplicate YAML object key %q", keyNode.Value)
+			}
 			value, err := decodeYAMLNode(node.Content[i+1], ancestors)
 			if err != nil {
 				return model.Value{}, err
