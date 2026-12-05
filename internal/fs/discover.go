@@ -54,7 +54,7 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 		return nil, fmt.Errorf("invalid exclude pattern: %w", err)
 	}
 
-	absoluteRoot, err := filepath.Abs(filepath.Clean(root))
+	absoluteRoot, err := filepath.Abs(filepath.Clean(NormalizePath(root)))
 	if err != nil {
 		return nil, fmt.Errorf("resolve root %q: %w", root, err)
 	}
@@ -122,6 +122,11 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 		return files[i].RelativePath < files[j].RelativePath
 	})
 	return files, nil
+}
+
+// NormalizePath accepts either slash style and converts it to the host path convention.
+func NormalizePath(path string) string {
+	return filepath.FromSlash(strings.ReplaceAll(path, "\\", "/"))
 }
 
 func makeFile(path, relative string, options DiscoverOptions) (File, bool) {

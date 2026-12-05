@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"filebase/internal/model"
@@ -92,6 +93,10 @@ func TestDiscoverFiltersAndSortsFiles(t *testing.T) {
 	want := []string{"a.md", "data/c.toml", "data/nested/b.yml", "z.json"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("discovered paths = %v, want %v", got, want)
+	}
+	windowsInput := strings.ReplaceAll(root, string(filepath.Separator), `\`)
+	if _, err := Discover(windowsInput, DiscoverOptions{}); err != nil {
+		t.Fatalf("Discover rejected Windows-style root path %q: %v", windowsInput, err)
 	}
 
 	filtered, err := Discover(root, DiscoverOptions{
