@@ -36,6 +36,12 @@ type preparedCommand struct {
 	operations   []update.Operation
 }
 
+type execFailedError struct{}
+
+func (execFailedError) Error() string {
+	return "exec execution failed"
+}
+
 func newExecCommand(workdir func() string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "exec <json|->",
@@ -64,7 +70,13 @@ func newExecCommand(workdir func() string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return output.Write(cmd.OutOrStdout(), response)
+			if err := output.Write(cmd.OutOrStdout(), response); err != nil {
+				return err
+			}
+			if response.Status == output.StatusFailed {
+				return execFailedError{}
+			}
+			return nil
 		},
 	}
 }

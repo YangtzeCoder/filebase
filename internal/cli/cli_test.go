@@ -224,6 +224,23 @@ func TestExecNonStrictQueryReturnsValidRecordsAndErrors(t *testing.T) {
 	}
 }
 
+func TestExecRuntimeFailureReturnsExitCodeOne(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "bad.json"), "{\n")
+
+	code, outputText := runCLI(t, root, "exec", `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"query"}]}`)
+	if code != 1 {
+		t.Fatalf("runtime failure returned code %d, want 1: %s", code, outputText)
+	}
+	var response responseEnvelope
+	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+		t.Fatalf("decode runtime failure response %q: %v", outputText, err)
+	}
+	if response.Status != "failed" || len(response.Results) != 1 || len(response.Errors) != 0 {
+		t.Fatalf("runtime failure response = %+v", response)
+	}
+}
+
 func TestConfigCommandsAndNoWriteOnInvalidSet(t *testing.T) {
 	root := t.TempDir()
 	code, outputText := runCLI(t, root, "config", "show")
@@ -382,12 +399,16 @@ func TestWorkdirAndVersionOutput(t *testing.T) {
 func runExec(t *testing.T, root, request string) responseEnvelope {
 	t.Helper()
 	code, outputText := runCLI(t, root, "exec", request)
-	if code != 0 && !strings.Contains(outputText, `"status":"failed"`) {
-		t.Fatalf("exec returned code %d with invalid response %s", code, outputText)
-	}
 	var response responseEnvelope
 	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
 		t.Fatalf("decode exec response %q: %v", outputText, err)
+	}
+	wantCode := 0
+	if response.Status == "failed" {
+		wantCode = 1
+	}
+	if code != wantCode {
+		t.Fatalf("exec returned code %d, want %d: %s", code, wantCode, outputText)
 	}
 	return response
 }

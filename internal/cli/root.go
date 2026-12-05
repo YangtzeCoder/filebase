@@ -24,6 +24,10 @@ func Execute(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err == nil {
 		return 0, nil
 	}
+	var execFailed execFailedError
+	if errors.As(err, &execFailed) {
+		return output.ExitCode(output.StatusFailed), nil
+	}
 
 	var collected interface {
 		Error() string
