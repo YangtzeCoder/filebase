@@ -91,8 +91,11 @@ func executeQuery(command preparedCommand) (any, bool, error) {
 	files, err := fs.Discover(command.root, command.discovery)
 	if err != nil {
 		queryResult := queryResult{
-			Cmd: "query", Status: "failed", Records: json.RawMessage("[]"),
+			Cmd: "query", Status: "failed",
 			Errors: []errs.Error{errs.New(errs.Code("io_error"), ".", singleLine(err.Error()))},
+		}
+		if !command.queryOptions.Count {
+			queryResult.Records = json.RawMessage("[]")
 		}
 		return queryResult, true, nil
 	}
@@ -122,8 +125,10 @@ func executeQuery(command preparedCommand) (any, bool, error) {
 	}
 	if command.strict && len(fileErrors) > 0 {
 		result := queryResult{
-			Cmd: "query", Status: "failed", Total: 0,
-			Records: json.RawMessage("[]"), Errors: fileErrors,
+			Cmd: "query", Status: "failed", Total: 0, Errors: fileErrors,
+		}
+		if !command.queryOptions.Count {
+			result.Records = json.RawMessage("[]")
 		}
 		return result, true, nil
 	}

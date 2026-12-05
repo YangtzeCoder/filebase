@@ -200,6 +200,73 @@ func TestExecStrictFailureSkipsLaterCommands(t *testing.T) {
 	if first.Status != "failed" || first.Total != 0 || len(first.Records) != 0 || second.Status != "skipped" {
 		t.Fatalf("strict command results = (%+v, %+v)", first, second)
 	}
+	var firstFields map[string]json.RawMessage
+	if err := json.Unmarshal(response.Results[0], &firstFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := firstFields["records"]; !ok {
+		t.Fatalf("non-count strict failure omitted records: %s", response.Results[0])
+	}
+}
+
+func TestExecCountFailureOmitsRecords(t *testing.T) {
+	tests := []struct {
+		name       string
+		skipAsRoot bool
+		setup      func(*testing.T, string)
+	}{
+		{
+			name: "strict parse failure",
+			setup: func(t *testing.T, root string) {
+				writeTestFile(t, filepath.Join(root, "bad.json"), "{\n")
+			},
+		},
+		{
+			name:       "directory scan failure",
+			skipAsRoot: true,
+			setup: func(t *testing.T, root string) {
+				unreadableDir := filepath.Join(root, "unreadable")
+				if err := os.Mkdir(unreadableDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(unreadableDir, 0); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					_ = os.Chmod(unreadableDir, 0o700)
+				})
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if test.skipAsRoot && os.Geteuid() == 0 {
+				t.Skip("root can traverse directories without read permissions")
+			}
+			root := t.TempDir()
+			test.setup(t, root)
+			response := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"query","strict":true,"count":true}]}`)
+			if response.Status != "failed" || len(response.Results) != 1 {
+				t.Fatalf("count failure response = %+v", response)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(response.Results[0], &fields); err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range []string{"cmd", "status", "total", "errors"} {
+				if _, ok := fields[key]; !ok {
+					t.Errorf("count failure omitted %q: %s", key, response.Results[0])
+				}
+			}
+			if _, ok := fields["records"]; ok {
+				t.Errorf("count failure included records: %s", response.Results[0])
+			}
+			if len(fields) != 4 {
+				t.Errorf("count failure fields = %v, want only cmd, status, total, errors", fields)
+			}
+		})
+	}
 }
 
 func TestExecNonStrictQueryReturnsValidRecordsAndErrors(t *testing.T) {
