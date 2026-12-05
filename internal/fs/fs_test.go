@@ -176,6 +176,85 @@ func TestDiscoverDepthAndSingleFileRoot(t *testing.T) {
 	}
 }
 
+func TestDiscoverExcludesFilebaseSymlinkRoots(t *testing.T) {
+	root := t.TempDir()
+	config := filepath.Join(root, ".filebase", "config.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"format":"json"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirAlias := filepath.Join(root, "alias")
+	if err := os.Symlink(filepath.Dir(config), dirAlias); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	fileAlias := filepath.Join(root, "config.json")
+	if err := os.Symlink(config, fileAlias); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{
+		dirAlias,
+		filepath.Join(dirAlias, "config.json"),
+		fileAlias,
+	} {
+		files, err := Discover(path, DiscoverOptions{})
+		if err != nil {
+			t.Errorf("Discover(%q): %v", path, err)
+			continue
+		}
+		if len(files) != 0 {
+			t.Errorf("Discover(%q) = %+v, want no files", path, files)
+		}
+	}
+}
+
+func TestDiscoverExcludesCaseInsensitiveFilebasePaths(t *testing.T) {
+	root := t.TempDir()
+	config := filepath.Join(root, ".FILEBASE", "config.json")
+	if err := os.MkdirAll(filepath.Dir(config), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(`{"format":"json"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{root, config} {
+		files, err := Discover(path, DiscoverOptions{})
+		if err != nil {
+			t.Errorf("Discover(%q): %v", path, err)
+			continue
+		}
+		if len(files) != 0 {
+			t.Errorf("Discover(%q) = %+v, want no files", path, files)
+		}
+	}
+}
+
+func TestDiscoverAllowsNormalRootBehindSymlinkAncestor(t *testing.T) {
+	parent := t.TempDir()
+	actualRoot := filepath.Join(parent, "project")
+	if err := os.Mkdir(actualRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(actualRoot, "record.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "parent-alias")
+	if err := os.Symlink(parent, alias); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+
+	files, err := Discover(filepath.Join(alias, "project"), DiscoverOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].RelativePath != "record.json" {
+		t.Fatalf("Discover() = %+v, want record.json", files)
+	}
+}
+
 func TestMetadataAndWithMetadata(t *testing.T) {
 	file := File{RelativePath: "data/item.json", Format: FormatJSON}
 	data := model.NewOrderedObject()

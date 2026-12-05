@@ -56,6 +56,13 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 	if insideFilebaseDir(absoluteRoot) {
 		return []File{}, nil
 	}
+	resolvedRoot, err := filepath.EvalSymlinks(absoluteRoot)
+	if err != nil {
+		return nil, fmt.Errorf("resolve root symlinks %q: %w", root, err)
+	}
+	if insideFilebaseDir(resolvedRoot) {
+		return []File{}, nil
+	}
 
 	if !info.IsDir() {
 		file, ok := makeFile(absoluteRoot, filepath.Base(absoluteRoot), options)
@@ -220,7 +227,7 @@ func isDefaultExcludedDir(name string) bool {
 
 func isFilebaseRelativePath(path string) bool {
 	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-		if part == ".filebase" {
+		if strings.EqualFold(part, ".filebase") {
 			return true
 		}
 	}
@@ -229,7 +236,7 @@ func isFilebaseRelativePath(path string) bool {
 
 func insideFilebaseDir(path string) bool {
 	for current := filepath.Clean(path); ; current = filepath.Dir(current) {
-		if filepath.Base(current) == ".filebase" {
+		if strings.EqualFold(filepath.Base(current), ".filebase") {
 			return true
 		}
 		parent := filepath.Dir(current)
