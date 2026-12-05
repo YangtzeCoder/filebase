@@ -78,6 +78,7 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 			return nil
 		},
 	}
+	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetVersionTemplate("{\"status\":\"ok\",\"version\":\"{{.Version}}\"}\n")
 	root.PersistentFlags().StringVarP(&workdir, "workdir", "C", ".", "Working directory")
 	root.SetIn(stdin)

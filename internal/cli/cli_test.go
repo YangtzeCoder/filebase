@@ -430,6 +430,51 @@ func TestConfigCommandsAndNoWriteOnInvalidSet(t *testing.T) {
 	}
 }
 
+func TestUnknownConfigActionReturnsStructuredError(t *testing.T) {
+	code, outputText := runCLI(t, t.TempDir(), "config", "bogus")
+	if code != 1 {
+		t.Fatalf("unknown config action returned code %d, want 1: %s", code, outputText)
+	}
+	if strings.Contains(strings.TrimSpace(outputText), "\n") {
+		t.Fatalf("unknown config action output is not a single line: %q", outputText)
+	}
+	var response responseEnvelope
+	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+		t.Fatalf("decode unknown config action response %q: %v", outputText, err)
+	}
+	if response.Status != "failed" || len(response.Errors) != 1 || response.Errors[0].Code != errs.CodeInvalidArg {
+		t.Fatalf("unknown config action response = %+v", response)
+	}
+}
+
+func TestCompletionCommandIsRejectedAsUnknown(t *testing.T) {
+	code, outputText := runCLI(t, t.TempDir(), "completion", "zsh")
+	if code != 1 {
+		t.Fatalf("completion command returned code %d, want 1: %s", code, outputText)
+	}
+	if strings.Contains(strings.TrimSpace(outputText), "\n") {
+		t.Fatalf("completion command output is not a single line: %q", outputText)
+	}
+	var response responseEnvelope
+	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+		t.Fatalf("decode completion command response %q: %v", outputText, err)
+	}
+	if response.Status != "failed" || len(response.Errors) != 1 {
+		t.Fatalf("completion command response = %+v", response)
+	}
+}
+
+func TestHelpRemainsAvailableWithoutCompletionCommand(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"config", "--help"}, {"config"}} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			code, outputText := runCLI(t, t.TempDir(), args...)
+			if code != 0 || !strings.Contains(outputText, "Usage:") || strings.HasPrefix(strings.TrimSpace(outputText), "{") {
+				t.Fatalf("help for %v = code %d, output %q", args, code, outputText)
+			}
+		})
+	}
+}
+
 func TestExecReadsRequestFromStdin(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "record.json"), `{"name":"from stdin"}`)

@@ -45,6 +45,7 @@ func newConfigCommand(workdir func() string) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "config",
 		Short: "Inspect and manage project configuration",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
