@@ -92,6 +92,62 @@ func TestValidateGlobalProtectsForbiddenFields(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsInvalidSemanticValues(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		field string
+	}{
+		{"include glob", `{"include":["["]}`, "include"},
+		{"empty exclude glob", `{"exclude":[""]}`, "exclude"},
+		{"sort path", `{"query":{"sort":["-"]}}`, "query.sort[0]"},
+		{"select path", `{"query":{"select":["a..b"]}}`, "query.select[0]"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			object := mustObject(t, test.input)
+			if err := Validate(*object); err == nil || !strings.Contains(err.Error(), test.field) {
+				t.Fatalf("Validate() error = %v, want error naming %s", err, test.field)
+			}
+
+			globalField := "global." + test.field
+			global := mustObject(t, test.input)
+			if err := ValidateGlobal(*global); err == nil || !strings.Contains(err.Error(), globalField) {
+				t.Fatalf("ValidateGlobal() error = %v, want error naming %s", err, globalField)
+			}
+		})
+	}
+}
+
+func TestSetAndWriteRejectInvalidSemanticValuesBeforeWriting(t *testing.T) {
+	object := mustObject(t, `{}`)
+	if _, err := Set(*object, "include", model.Array(model.String("["))); err == nil {
+		t.Fatal("Set accepted an invalid include glob")
+	}
+
+	path := filepath.Join(t.TempDir(), ".filebase", "config.json")
+	invalid := mustObject(t, `{"query":{"select":["a..b"]}}`)
+	if err := Write(path, *invalid); err == nil {
+		t.Fatal("Write accepted an invalid query path")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("invalid config was written: stat error = %v", err)
+	}
+}
+
+func TestReadReportsInvalidSemanticConfigPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".filebase", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"include":["["]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Read(path, true); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "include") {
+		t.Fatalf("Read() error = %v, want config path and invalid include detail", err)
+	}
+}
+
 func TestResolvePathSupportsDefaultFileAndExplicitPaths(t *testing.T) {
 	workdir := t.TempDir()
 	dataFile := filepath.Join(workdir, "item.json")

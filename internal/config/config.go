@@ -154,6 +154,11 @@ func Validate(object model.OrderedObject) error {
 		if err := validateValueType(entry.Key, entry.Value, expected); err != nil {
 			return err
 		}
+		if entry.Key == "include" || entry.Key == "exclude" {
+			if err := validateDiscoveryField(entry.Key, entry.Value, entry.Key); err != nil {
+				return err
+			}
+		}
 		if entry.Key == "format" && !validFormat(entry.Value) {
 			return fmt.Errorf("format must be one of all, json, md, yaml, or toml")
 		}
@@ -180,6 +185,11 @@ func ValidateGlobal(object model.OrderedObject) error {
 		}
 		if err := validateValueType("global."+entry.Key, entry.Value, expected); err != nil {
 			return err
+		}
+		if entry.Key == "include" || entry.Key == "exclude" {
+			if err := validateDiscoveryField(entry.Key, entry.Value, "global."+entry.Key); err != nil {
+				return err
+			}
 		}
 		if entry.Key == "format" && !validFormat(entry.Value) {
 			return fmt.Errorf("global.format must be one of all, json, md, yaml, or toml")
@@ -277,6 +287,45 @@ func validateQueryFields(query *model.OrderedObject, prefix string) error {
 		if err := validateValueType(prefix+"."+entry.Key, entry.Value, expected); err != nil {
 			return err
 		}
+		switch entry.Key {
+		case "select":
+			values, _ := entry.Value.ArrayValues()
+			for index, value := range values {
+				field, _ := value.StringValue()
+				if _, err := model.ParsePath(field); err != nil {
+					return fmt.Errorf("%s.select[%d]: %w", prefix, index, err)
+				}
+			}
+		case "sort":
+			values, _ := entry.Value.ArrayValues()
+			for index, value := range values {
+				field, _ := value.StringValue()
+				if strings.HasPrefix(field, "+") || strings.HasPrefix(field, "-") {
+					field = field[1:]
+				}
+				if _, err := model.ParsePath(field); err != nil {
+					return fmt.Errorf("%s.sort[%d]: %w", prefix, index, err)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func validateDiscoveryField(key string, value model.Value, path string) error {
+	values, _ := value.ArrayValues()
+	patterns := make([]string, len(values))
+	for index, item := range values {
+		patterns[index], _ = item.StringValue()
+	}
+	options := fs.DiscoverOptions{}
+	if key == "include" {
+		options.Include = patterns
+	} else {
+		options.Exclude = patterns
+	}
+	if err := fs.ValidateDiscoveryOptions(options); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	return nil
 }
