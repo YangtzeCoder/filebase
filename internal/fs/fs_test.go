@@ -2,6 +2,7 @@ package fs
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -57,6 +58,40 @@ func TestWriteFileAtomicReplacesAndPreservesMode(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Fatalf("left temporary files behind: %v", entries)
+	}
+}
+
+func TestWriteFileAtomicCleansUpAfterReplaceFailure(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "record.json")
+	// A regular file cannot replace a non-empty directory.
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	originalPath := filepath.Join(target, "original")
+	const original = "existing content\n"
+	if err := os.WriteFile(originalPath, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := WriteFileAtomic(target, []byte("replacement\n"), 0o600)
+	var renameErr *os.LinkError
+	if !errors.As(err, &renameErr) || renameErr.Op != "rename" {
+		t.Fatalf("WriteFileAtomic() error = %v, want a rename failure", err)
+	}
+	got, err := os.ReadFile(originalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != original {
+		t.Errorf("original content = %q, want %q", got, original)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != filepath.Base(target) {
+		t.Errorf("directory entries after failed replacement = %v, want only the original target", entries)
 	}
 }
 

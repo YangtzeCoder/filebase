@@ -9,7 +9,7 @@
 | 模块 | 选型方案 | 说明 |
 | :--- | :--- | :--- |
 | **编程语言** | Go | 跨平台单二进制分发（macOS + Windows），零运行时依赖。 |
-| **CLI 框架** | `github.com/spf13/cobra` | 承载 `exec`、`config` 子命令及 `--help`/`--version`。 |
+| **CLI 框架** | `github.com/spf13/cobra` | 承载 `exec`、`config`、`help` 子命令及 `--help`/`--version`。 |
 | **`where` 表达式解析** | `github.com/alecthomas/participle/v2` | 声明式定义 `where` 语法树（比较、`contains`、`in`、`exists`、`AND`/`OR`/`NOT`、括号分组），生成强类型 AST 后独立求值。 |
 | **Glob 路径匹配** | `github.com/bmatcuk/doublestar/v4` | 原生支持 `**` 与统一 POSIX `/` 相对路径匹配。 |
 | **YAML 编解码** | `gopkg.in/yaml.v3` | 基于 `yaml.Node` 手动转换，保留已有 Key 顺序，严格执行 YAML 1.2 Core Schema（`yes`/`no`、无引号日期保持字符串）。 |

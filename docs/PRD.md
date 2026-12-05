@@ -130,7 +130,7 @@
 
 #### 4.1.1 唯一核心业务入口与输入方式
 
-- **唯一核心业务入口**：`filebase` 的核心业务数据操作（`query`、`update`）均且仅通过 `filebase exec` 子命令执行；工具不提供独立的 `query` 或 `update` CLI 子命令。非核心辅助功能（`config`）与全局 CLI 参数（`--help`、`--version` 以及工作目录参数 `-C` / `--workdir <dir>`，默认为当前目录 `.`）在命令行层提供，不纳入 `exec` JSON 协议字段。
+- **唯一核心业务入口**：`filebase` 的核心业务数据操作（`query`、`update`）均且仅通过 `filebase exec` 子命令执行；工具不提供独立的 `query` 或 `update` CLI 子命令。非核心辅助功能（`config`）与全局 CLI 参数（`help` / `--help`、`--version` 以及工作目录参数 `-C` / `--workdir <dir>`，默认为当前目录 `.`）在命令行层提供，不纳入 `exec` JSON 协议字段。
 - **输入方式**：
   - 支持通过位置参数直接传入 JSON 字符串：`filebase exec '<json>'`。
   - 支持通过标准输入读取长 JSON 负载：`filebase exec -`（推荐在复杂批量调用或大载荷下使用，彻底规避不同平台 Shell 命令行长度与引号限制）。

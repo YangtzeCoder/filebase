@@ -6,7 +6,7 @@
 
 ## 1. 核心原则（Agent-First 精简契约）
 
-1. **运行时单行紧凑 JSON（`stdout`）**：程序运行时 `stdout` 固定输出单行紧凑 JSON（无缩进、无多余空格、UTF-8 原样保留非 ASCII 不做 `\uXXXX` 转义、末尾单 `\n`），最大化节省 token。唯一例外：`--help` 输出精简纯文本。*（本文档所有 JSON 示例为便于阅读采用 2 空格格式化展示。）*
+1. **运行时单行紧凑 JSON（`stdout`）**：程序运行时 `stdout` 固定输出单行紧凑 JSON（无缩进、无多余空格、UTF-8 原样保留非 ASCII 不做 `\uXXXX` 转义、末尾单 `\n`），最大化节省 token。唯一例外：显式帮助请求（`--help` / `-h` 与合法主题的 `help` 子命令）输出精简纯文本。*（本文档所有 JSON 示例为便于阅读采用 2 空格格式化展示。）*
 2. **`stderr` 静默**：所有可预期错误全部进入 `stdout` JSON，`stderr` 不输出任何内容，避免 `2>&1` 合并捕获破坏 JSON 解析（仅进程未捕获 panic/crash 时写 `stderr`）。
 3. **三态模型，无 `warnings`**：
    - 每个操作只有三种终态：**成功（`"ok"`）**、**失败（`"failed"`）**、**未执行（`"skipped"`）**。
@@ -149,7 +149,7 @@
 }
 ```
 
-- `filebase --help`：精简纯文本（exit `0`，唯一非 JSON 例外）
+- `filebase --help`（含 `-h` 及合法主题的 `filebase help [command]`）：精简纯文本（exit `0`，唯一非 JSON 例外；裸调用及未知帮助主题按 CLI 参数错误返回单行 JSON 并退出 `1`）
 
 ---
 

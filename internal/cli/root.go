@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -66,8 +67,8 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 		SilenceErrors: true,
 		SilenceUsage:  true,
 		Version:       version,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			return cmd.Help()
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return errs.New(errs.CodeInvalidArg, "args", "missing subcommand, expected one of: exec, config (use --help for usage)")
 		},
 		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
 			resolved, err := validateWorkdir(workdir)
@@ -79,6 +80,7 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 		},
 	}
 	root.CompletionOptions.DisableDefaultCmd = true
+	root.SetHelpCommand(newHelpCommand())
 	root.SetVersionTemplate("{\"status\":\"ok\",\"version\":\"{{.Version}}\"}\n")
 	root.PersistentFlags().StringVarP(&workdir, "workdir", "C", ".", "Working directory")
 	root.SetIn(stdin)
@@ -89,6 +91,41 @@ func newRoot(stdin io.Reader, stdout io.Writer) *cobra.Command {
 		newConfigCommand(func() string { return workdir }),
 	)
 	return root
+}
+
+func newHelpCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "help [command]",
+		Short: "Help about any command",
+		Long:  "Help provides help for any command in the application.\nSimply type filebase help [path to command] for full details.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			target, err := resolveHelpTarget(cmd.Root(), args)
+			if err != nil {
+				return err
+			}
+			target.InitDefaultHelpFlag()
+			target.InitDefaultVersionFlag()
+			return target.Help()
+		},
+	}
+}
+
+func resolveHelpTarget(root *cobra.Command, args []string) (*cobra.Command, error) {
+	current := root
+	for _, name := range args {
+		var matched *cobra.Command
+		for _, child := range current.Commands() {
+			if !child.Hidden && (child.Name() == name || child.HasAlias(name)) {
+				matched = child
+				break
+			}
+		}
+		if matched == nil {
+			return nil, errs.New(errs.CodeInvalidArg, "args", fmt.Sprintf("unknown help topic %q", strings.Join(args, " ")))
+		}
+		current = matched
+	}
+	return current, nil
 }
 
 func validateWorkdir(workdir string) (string, error) {

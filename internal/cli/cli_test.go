@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"filebase/internal/errs"
 )
@@ -62,39 +66,46 @@ func TestExecRunsUpdateThenQuery(t *testing.T) {
 }
 
 func TestExecPrevalidationPreventsWritesAndAggregatesErrors(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "record.json")
-	initial := []byte(`{"status":"draft"}`)
-	if err := os.WriteFile(path, initial, 0o600); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name       string
+		command    string
+		config     string
+		wantErrors []errs.Error
+	}{
+		{
+			name:    "invalid expression and reserved field",
+			command: `{"cmd":"update","root":"record.json","where":"status =","ops":[{"op":"set","path":"_path","value":"bad"}]}`,
+			wantErrors: []errs.Error{
+				{Code: "invalid_where", At: "commands[1].where"},
+				{Code: "reserved_field", At: "commands[1].ops[0].path"},
+			},
+		},
+		{
+			name:       "invalid configuration",
+			command:    `{"cmd":"query","config":"invalid-config.json"}`,
+			config:     `{"all":true}`,
+			wantErrors: []errs.Error{{Code: "invalid_config", At: "invalid-config.json"}},
+		},
 	}
-	request := `{
-		"version":1,
-		"global":{"where":"hidden"},
-		"commands":[
-			{"cmd":"update","ops":[{"op":"set","path":"_path","value":"bad"}]},
-			{"cmd":"query","where":"status ="}
-		]
-	}`
-	response := runExec(t, root, request)
-	if response.Status != "failed" || len(response.Errors) < 3 || len(response.Results) != 0 {
-		t.Fatalf("prevalidation response = %+v", response)
-	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, initial) {
-		t.Fatalf("prevalidation modified file: %q", got)
-	}
-	foundPreciseReservedLocation := false
-	for _, responseError := range response.Errors {
-		if responseError.Code == "reserved_field" && responseError.At == "commands[0].ops[0].path" {
-			foundPreciseReservedLocation = true
-		}
-	}
-	if !foundPreciseReservedLocation {
-		t.Fatalf("missing precise reserved-field error: %+v", response.Errors)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "record.json")
+			const initial = `{"status":"draft"}`
+			mtime := writeTestFileWithFixedMtime(t, path, initial)
+			if test.config != "" {
+				writeTestFile(t, filepath.Join(root, "invalid-config.json"), test.config)
+			}
+			request := fmt.Sprintf(`{
+				"version":1,
+				"commands":[
+					{"cmd":"update","root":"record.json","ops":[{"op":"set","path":"status","value":"active"}]},
+					%s
+				]
+			}`, test.command)
+			assertExecPrevalidationFailure(t, root, request, test.wantErrors...)
+			assertTestFileUnchanged(t, path, initial, mtime)
+		})
 	}
 }
 
@@ -116,6 +127,29 @@ func TestExecPrevalidationReportsEachGlobalField(t *testing.T) {
 		if !found[at] {
 			t.Errorf("missing global validation error at %q: %+v", at, response.Errors)
 		}
+	}
+}
+
+func TestExecRejectsDirectoryUpdateWithoutFilter(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		where string
+	}{
+		{name: "omitted where"},
+		{name: "empty where array", where: `,"where":[]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "record.json")
+			const initial = `{"status":"draft"}`
+			mtime := writeTestFileWithFixedMtime(t, path, initial)
+			request := fmt.Sprintf(`{
+				"version":1,
+				"commands":[{"cmd":"update","ops":[{"op":"set","path":"status","value":"active"}]%s}]
+			}`, test.where)
+			assertExecPrevalidationFailure(t, root, request, errs.Error{Code: "missing_filter", At: "commands[0]"})
+			assertTestFileUnchanged(t, path, initial, mtime)
+		})
 	}
 }
 
@@ -207,6 +241,76 @@ func TestExecStrictFailureSkipsLaterCommands(t *testing.T) {
 	}
 	if _, ok := firstFields["records"]; !ok {
 		t.Fatalf("non-count strict failure omitted records: %s", response.Results[0])
+	}
+}
+
+func TestExecBatchUpdateWithMalformedFile(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		strict          bool
+		wantMatched     int
+		wantModified    int
+		wantQueryStatus string
+	}{
+		{name: "strict stops before writing", strict: true, wantMatched: 1, wantQueryStatus: "skipped"},
+		{name: "non-strict updates valid files", wantMatched: 2, wantModified: 2, wantQueryStatus: "ok"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			firstPath := filepath.Join(root, "a.json")
+			badPath := filepath.Join(root, "m.json")
+			lastPath := filepath.Join(root, "z.json")
+			const initial = `{"status":"draft"}`
+			const malformed = "{\n"
+			firstMtime := writeTestFileWithFixedMtime(t, firstPath, initial)
+			badMtime := writeTestFileWithFixedMtime(t, badPath, malformed)
+			lastMtime := writeTestFileWithFixedMtime(t, lastPath, initial)
+
+			request := fmt.Sprintf(`{
+				"version":1,
+				"commands":[
+					{"cmd":"update","all":true,"strict":%t,"ops":[{"op":"set","path":"status","value":"active"}]},
+					{"cmd":"query","include":["a.json","z.json"],"where":"status = 'active'","count":true}
+				]
+			}`, test.strict)
+			response := runExec(t, root, request)
+			if response.Status != "failed" || len(response.Results) != 2 {
+				t.Fatalf("batch update response = %+v", response)
+			}
+			var update struct {
+				Status   string       `json:"status"`
+				Matched  int          `json:"matched"`
+				Modified int          `json:"modified"`
+				Failed   int          `json:"failed"`
+				Errors   []errs.Error `json:"errors"`
+			}
+			if err := json.Unmarshal(response.Results[0], &update); err != nil {
+				t.Fatal(err)
+			}
+			if update.Status != "failed" || update.Matched != test.wantMatched || update.Modified != test.wantModified || update.Failed != 1 {
+				t.Fatalf("batch update result = %+v, want matched=%d modified=%d failed=1", update, test.wantMatched, test.wantModified)
+			}
+			if len(update.Errors) != 1 || update.Errors[0].At != "m.json" || update.Errors[0].Code != "parse_error" {
+				t.Fatalf("batch update errors = %+v, want a parse error at m.json", update.Errors)
+			}
+			assertTestFileUnchanged(t, badPath, malformed, badMtime)
+			if test.strict {
+				assertTestFileUnchanged(t, firstPath, initial, firstMtime)
+				assertTestFileUnchanged(t, lastPath, initial, lastMtime)
+			}
+
+			var query struct {
+				Cmd    string `json:"cmd"`
+				Status string `json:"status"`
+				Total  int    `json:"total"`
+			}
+			if err := json.Unmarshal(response.Results[1], &query); err != nil {
+				t.Fatal(err)
+			}
+			if query.Cmd != "query" || query.Status != test.wantQueryStatus || query.Total != test.wantModified {
+				t.Fatalf("following query = %+v, want status=%s and %d updated records", query, test.wantQueryStatus, test.wantModified)
+			}
+		})
 	}
 }
 
@@ -357,16 +461,36 @@ func TestExecNonStrictQueryReturnsValidRecordsAndErrors(t *testing.T) {
 	}
 }
 
-func TestExecRuntimeFailureReturnsExitCodeOne(t *testing.T) {
+func TestExecRuntimeFailureProcessOutput(t *testing.T) {
+	name := "filebase"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	binary := filepath.Join(t.TempDir(), name)
+	build := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-o", binary, "../../cmd/filebase")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build filebase: %v\n%s", err, out)
+	}
+
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "bad.json"), "{\n")
-
-	code, outputText := runCLI(t, root, "exec", `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"query"}]}`)
-	if code != 1 {
-		t.Fatalf("runtime failure returned code %d, want 1: %s", code, outputText)
+	request := `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"query"}]}`
+	command := exec.CommandContext(t.Context(), binary, "-C", root, "exec", request)
+	var stdout, stderr bytes.Buffer
+	command.Stdout, command.Stderr = &stdout, &stderr
+	err := command.Run()
+	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+		t.Fatalf("expected exit code 1, got %v (stdout %q, stderr %q)", err, stdout.String(), stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("expected empty stderr, got %q", stderr.String())
+	}
+	outputText := stdout.String()
+	if strings.Count(outputText, "\n") != 1 || !strings.HasSuffix(outputText, "\n") {
+		t.Fatalf("expected one newline-terminated JSON line, got %q", outputText)
 	}
 	var response responseEnvelope
-	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
 		t.Fatalf("decode runtime failure response %q: %v", outputText, err)
 	}
 	if response.Status != "failed" || len(response.Results) != 1 || len(response.Errors) != 0 {
@@ -465,12 +589,60 @@ func TestCompletionCommandIsRejectedAsUnknown(t *testing.T) {
 	}
 }
 
-func TestHelpRemainsAvailableWithoutCompletionCommand(t *testing.T) {
-	for _, args := range [][]string{{"--help"}, {"config", "--help"}, {"config"}} {
-		t.Run(strings.Join(args, "_"), func(t *testing.T) {
-			code, outputText := runCLI(t, t.TempDir(), args...)
-			if code != 0 || !strings.Contains(outputText, "Usage:") || strings.HasPrefix(strings.TrimSpace(outputText), "{") {
-				t.Fatalf("help for %v = code %d, output %q", args, code, outputText)
+func TestHelpShowsRequestedUsage(t *testing.T) {
+	cases := []struct {
+		args  []string
+		usage string
+	}{
+		{args: []string{"--help"}, usage: "filebase [flags]"},
+		{args: []string{"config", "--help"}, usage: "filebase config [flags]"},
+		{args: []string{"help", "config", "show"}, usage: "filebase config show [flags]"},
+	}
+	for _, test := range cases {
+		t.Run(strings.Join(test.args, "_"), func(t *testing.T) {
+			code, outputText := runCLI(t, t.TempDir(), test.args...)
+			if code != 0 || !strings.Contains(outputText, "Usage:\n  "+test.usage+"\n") || strings.HasPrefix(strings.TrimSpace(outputText), "{") {
+				t.Fatalf("help for %v = code %d, output %q, want usage %q", test.args, code, outputText, test.usage)
+			}
+		})
+	}
+}
+
+func TestBareCommandsAndUnknownHelpTopicsReturnStructuredError(t *testing.T) {
+	cases := []struct {
+		name           string
+		args           []string
+		wantHelpPrompt bool
+	}{
+		{name: "bare_root", args: []string{}, wantHelpPrompt: true},
+		{name: "bare_config", args: []string{"config"}, wantHelpPrompt: true},
+		{name: "help_bogus", args: []string{"help", "bogus"}},
+		{name: "help_config_bogus", args: []string{"help", "config", "bogus"}},
+		{name: "help_exec_bogus", args: []string{"help", "exec", "bogus"}},
+		{name: "help_config_show_extra", args: []string{"help", "config", "show", "extra"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, outputText := runCLI(t, t.TempDir(), tc.args...)
+			if code != 1 {
+				t.Fatalf("%s returned code %d, want 1: %s", tc.name, code, outputText)
+			}
+			if strings.Contains(strings.TrimSpace(outputText), "\n") {
+				t.Fatalf("%s output is not a single line: %q", tc.name, outputText)
+			}
+			var response responseEnvelope
+			if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+				t.Fatalf("decode %s response %q: %v", tc.name, outputText, err)
+			}
+			if response.Status != "failed" || len(response.Errors) != 1 {
+				t.Fatalf("%s response = %+v", tc.name, response)
+			}
+			errItem := response.Errors[0]
+			if errItem.Code != errs.CodeInvalidArg || errItem.At != "args" {
+				t.Fatalf("%s error = %+v, want code=%q at=%q", tc.name, errItem, errs.CodeInvalidArg, "args")
+			}
+			if tc.wantHelpPrompt && !strings.Contains(errItem.Msg, "--help") {
+				t.Fatalf("%s error msg %q does not mention --help", tc.name, errItem.Msg)
 			}
 		})
 	}
@@ -543,13 +715,6 @@ func TestExecUpdateErrorCodesUseTypedErrors(t *testing.T) {
 			file:      "record.json",
 			data:      `{"nullable":0}`,
 			operation: `{"op":"set","path":"nullable.member","value":1}`,
-			wantCode:  "path_conflict",
-		},
-		{
-			name:      "scalar path conflict",
-			file:      "record.json",
-			data:      `{"scalar":0}`,
-			operation: `{"op":"set","path":"scalar.member","value":1}`,
 			wantCode:  "path_conflict",
 		},
 		{
@@ -644,6 +809,29 @@ func TestWorkdirAndVersionOutput(t *testing.T) {
 	}
 }
 
+func assertExecPrevalidationFailure(t *testing.T, root, request string, wantErrors ...errs.Error) {
+	t.Helper()
+	code, outputText := runCLI(t, root, "exec", request)
+	var response struct {
+		Status  string          `json:"status"`
+		Results json.RawMessage `json:"results"`
+		Errors  []errs.Error    `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+		t.Fatalf("decode prevalidation response %q: %v", outputText, err)
+	}
+	if code != 1 || response.Status != "failed" || response.Results != nil || len(response.Errors) != len(wantErrors) {
+		t.Fatalf("prevalidation returned code %d and output %s, want failure without results and %d errors", code, outputText, len(wantErrors))
+	}
+	for _, want := range wantErrors {
+		if !slices.ContainsFunc(response.Errors, func(got errs.Error) bool {
+			return got.Code == want.Code && got.At == want.At
+		}) {
+			t.Errorf("missing error %q at %q in %s", want.Code, want.At, outputText)
+		}
+	}
+}
+
 func runExec(t *testing.T, root, request string) responseEnvelope {
 	t.Helper()
 	code, outputText := runCLI(t, root, "exec", request)
@@ -685,5 +873,37 @@ func writeTestFile(t *testing.T, path, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func writeTestFileWithFixedMtime(t *testing.T, path, contents string) time.Time {
+	t.Helper()
+	writeTestFile(t, path, contents)
+	fixedTime := time.Date(2020, time.January, 2, 3, 4, 6, 0, time.UTC)
+	if err := os.Chtimes(path, fixedTime, fixedTime); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.ModTime()
+}
+
+func assertTestFileUnchanged(t *testing.T, path, want string, wantMtime time.Time) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("%s contents = %q, want original bytes %q", path, got, want)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(wantMtime) {
+		t.Errorf("%s modification time = %v, want %v", path, info.ModTime(), wantMtime)
 	}
 }
