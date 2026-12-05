@@ -269,6 +269,71 @@ func TestExecCountFailureOmitsRecords(t *testing.T) {
 	}
 }
 
+func TestExecUpdateScanFailureReportsDryRun(t *testing.T) {
+	tests := []struct {
+		name        string
+		dryRun      bool
+		wantDryRun  bool
+		wantPresent bool
+	}{
+		{name: "dry run", dryRun: true, wantDryRun: true, wantPresent: true},
+		{name: "not dry run"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Skip("root can traverse directories without read permissions")
+			}
+			root := t.TempDir()
+			unreadableDir := filepath.Join(root, "unreadable")
+			if err := os.Mkdir(unreadableDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(unreadableDir, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = os.Chmod(unreadableDir, 0o700)
+			})
+
+			dryRun := "false"
+			if test.dryRun {
+				dryRun = "true"
+			}
+			request := `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","all":true,"dry_run":` + dryRun + `,"ops":[{"op":"set","path":"k","value":2}]}]}`
+			response := runExec(t, root, request)
+			if response.Status != "failed" || len(response.Results) != 1 {
+				t.Fatalf("scan failure response = %+v", response)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(response.Results[0], &fields); err != nil {
+				t.Fatal(err)
+			}
+			var errors []errs.Error
+			if err := json.Unmarshal(fields["errors"], &errors); err != nil {
+				t.Fatal(err)
+			}
+			if len(errors) == 0 || errors[0].Code != "io_error" {
+				t.Fatalf("scan errors = %+v, want io_error", errors)
+			}
+			rawDryRun, present := fields["dry_run"]
+			if present != test.wantPresent {
+				t.Fatalf("dry_run field presence = %t, want %t: %s", present, test.wantPresent, response.Results[0])
+			}
+			if present {
+				var got bool
+				if err := json.Unmarshal(rawDryRun, &got); err != nil {
+					t.Fatal(err)
+				}
+				if got != test.wantDryRun {
+					t.Errorf("dry_run = %t, want %t", got, test.wantDryRun)
+				}
+			}
+		})
+	}
+}
+
 func TestExecNonStrictQueryReturnsValidRecordsAndErrors(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, filepath.Join(root, "good.json"), `{"name":"valid"}`)

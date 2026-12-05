@@ -159,7 +159,7 @@ func executeUpdate(command preparedCommand) (any, bool, error) {
 	files, err := fs.Discover(command.root, command.discovery)
 	if err != nil {
 		result := updateResult{
-			Cmd: "update", Status: "failed",
+			Cmd: "update", Status: "failed", DryRun: command.dryRun,
 			Errors: []errs.Error{errs.New(errs.Code("io_error"), ".", singleLine(err.Error()))},
 		}
 		return result, true, nil
