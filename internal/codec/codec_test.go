@@ -26,8 +26,13 @@ func TestJSONCodecRoundTripAndTopLevelHandling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(encoded, []byte("中文<&>\u2028\u2029")) || bytes.Contains(encoded, []byte(`\u`)) {
-		t.Fatalf("JSON output escaped non-ASCII or HTML characters: %s", encoded)
+	if !bytes.Contains(encoded, []byte("中文<&>")) {
+		t.Fatalf("JSON output escaped Chinese or HTML characters: %s", encoded)
+	}
+	if !bytes.Contains(encoded, []byte(`\u2028\u2029`)) ||
+		bytes.Contains(encoded, []byte("\u2028")) ||
+		bytes.Contains(encoded, []byte("\u2029")) {
+		t.Fatalf("JSON output did not safely escape line separators: %s", encoded)
 	}
 	if !bytes.Contains(encoded, []byte("\n  \"first\"")) {
 		t.Fatalf("JSON output is not indented with two spaces:\n%s", encoded)
@@ -49,6 +54,31 @@ func TestJSONCodecRoundTripAndTopLevelHandling(t *testing.T) {
 	}
 	if _, err := (JSONCodec{}).Decode([]byte(`{} {}`), DecodeOptions{}); err == nil {
 		t.Fatal("JSON accepted multiple top-level values")
+	}
+}
+
+func TestJSONCodecRoundTripsLiteralUnicodeEscapeText(t *testing.T) {
+	input := []byte(`{"separator":"\\u2028","paragraph":"\\u2029"}`)
+	decoded, err := (JSONCodec{}).Decode(input, DecodeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded.Document.Data.Set("marker", model.Bool(true))
+
+	encoded, err := (JSONCodec{}).Encode(decoded.Document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(encoded, []byte(`\\u2028`)) || !bytes.Contains(encoded, []byte(`\\u2029`)) {
+		t.Fatalf("JSON output changed literal Unicode escape text: %s", encoded)
+	}
+
+	redecoded, err := (JSONCodec{}).Decode(encoded, DecodeOptions{})
+	if err != nil {
+		t.Fatalf("decode encoded JSON %q: %v", encoded, err)
+	}
+	if !decoded.Document.Data.Equal(&redecoded.Document.Data) {
+		t.Fatalf("JSON round trip changed literal escape text:\n%s", encoded)
 	}
 }
 

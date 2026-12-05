@@ -188,9 +188,6 @@ func writeJSONString(output *bytes.Buffer, value string) error {
 		return err
 	}
 	encodedValue := bytes.TrimSuffix(encoded.Bytes(), []byte{'\n'})
-	// encoding/json escapes these line separators even with HTML escaping disabled.
-	encodedValue = bytes.ReplaceAll(encodedValue, []byte(`\u2028`), []byte("\u2028"))
-	encodedValue = bytes.ReplaceAll(encodedValue, []byte(`\u2029`), []byte("\u2029"))
 	output.Write(encodedValue)
 	return nil
 }
