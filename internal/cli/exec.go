@@ -250,13 +250,6 @@ func validateCommandFields(command model.OrderedObject, name, at string) []errs.
 			if entry.Value.Kind() != model.BoolKind {
 				err = fmt.Errorf("must be a boolean")
 			}
-		case "ops":
-			if name != "update" {
-				break
-			}
-			if _, ok := entry.Value.ArrayValues(); !ok {
-				err = fmt.Errorf("must be an array")
-			}
 		}
 		if err != nil {
 			failures = append(failures, errs.New(errs.CodeInvalidArg, fieldAt, singleLine(err.Error())))
@@ -443,81 +436,32 @@ func parseOperations(command model.OrderedObject, at string) ([]update.Operation
 	}
 	items, ok := value.ArrayValues()
 	if !ok {
-		return nil, []errs.Error{errs.New(errs.CodeInvalidArg, at+".ops", "ops must be an array")}
+		return nil, []errs.Error{errs.New(errs.CodeInvalidArg, at+".ops", "ops must be an array of strings")}
 	}
 	var operations []update.Operation
 	var failures []errs.Error
 	for index, item := range items {
 		opAt := fmt.Sprintf("%s.ops[%d]", at, index)
-		initialFailures := len(failures)
-		object, ok := item.ObjectValue()
+		text, ok := item.StringValue()
 		if !ok {
-			failures = append(failures, errs.New(errs.CodeInvalidArg, opAt, "operation must be an object"))
+			failures = append(failures, errs.New(errs.CodeInvalidArg, opAt, "operation must be a string"))
 			continue
 		}
-		operationName, exists := stringSetting(*object, "op")
-		if !exists {
-			failures = append(failures, errs.New(errs.CodeInvalidArg, opAt+".op", "op is required"))
+		operation, column, err := parseOpsDSL(text)
+		if err != nil {
+			failures = append(failures, errs.New(errs.Code("invalid_ops"), opAt, fmt.Sprintf("column %d: %s", column, singleLine(err.Error()))))
 			continue
-		}
-		allowed := map[string]bool{"op": true}
-		switch operationName {
-		case "set", "add":
-			allowed["path"], allowed["value"] = true, true
-		case "unset":
-			allowed["path"] = true
-		case "rename":
-			allowed["from"], allowed["to"], allowed["overwrite"] = true, true, true
-		}
-		for _, entry := range object.Entries() {
-			if !allowed[entry.Key] {
-				failures = append(failures, errs.New(errs.Code("forbidden_field"), opAt+"."+entry.Key, fmt.Sprintf("%q is not valid for operation %q", entry.Key, operationName)))
-			}
-		}
-		operation := update.Operation{Op: operationName}
-		switch operationName {
-		case "set", "add", "unset":
-			operation.Path, exists = stringSetting(*object, "path")
-			if !exists || operation.Path == "" {
-				failures = append(failures, errs.New(errs.CodeInvalidArg, opAt+".path", "path is required and must be a non-empty string"))
-			}
-			if operationName != "unset" {
-				operation.Value, operation.HasValue = object.Get("value")
-				if !operation.HasValue {
-					failures = append(failures, errs.New(errs.CodeInvalidArg, opAt+".value", "value is required"))
-				}
-			}
-		case "rename":
-			operation.From, exists = stringSetting(*object, "from")
-			if !exists || operation.From == "" {
-				failures = append(failures, errs.New(errs.CodeInvalidArg, opAt+".from", "from is required and must be a non-empty string"))
-			}
-			operation.To, exists = stringSetting(*object, "to")
-			if !exists || operation.To == "" {
-				failures = append(failures, errs.New(errs.CodeInvalidArg, opAt+".to", "to is required and must be a non-empty string"))
-			}
-			if overwriteValue, exists := object.Get("overwrite"); exists {
-				var isBool bool
-				operation.Overwrite, isBool = overwriteValue.BoolValue()
-				if !isBool {
-					failures = append(failures, errs.New(errs.CodeInvalidArg, opAt+".overwrite", "overwrite must be a boolean"))
-				}
-			}
-		default:
-			failures = append(failures, errs.New(errs.Code("invalid_ops"), opAt+".op", fmt.Sprintf("unsupported operation %q", operationName)))
 		}
 		if isReservedOperation(operation) {
 			field, atField := reservedOperationField(operation)
 			failures = append(failures, errs.New(errs.Code("reserved_field"), opAt+"."+atField, fmt.Sprintf("cannot modify reserved meta field %q", field)))
+			continue
 		}
-		if len(failures) == initialFailures {
-			if err := update.ValidateOps([]update.Operation{operation}); err != nil {
-				failures = append(failures, errs.New(errs.Code("invalid_ops"), opAt, singleLine(err.Error())))
-			}
+		if err := update.ValidateOps([]update.Operation{operation}); err != nil {
+			failures = append(failures, errs.New(errs.Code("invalid_ops"), opAt, singleLine(err.Error())))
+			continue
 		}
-		if operationName == "set" || operationName == "add" || operationName == "unset" || operationName == "rename" {
-			operations = append(operations, operation)
-		}
+		operations = append(operations, operation)
 	}
 	if len(failures) > 0 {
 		return operations, failures

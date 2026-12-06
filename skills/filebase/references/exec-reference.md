@@ -44,7 +44,7 @@
 
 | Code | Meaning |
 | :--- | :--- |
-| `invalid_arg` | Invalid CLI arguments, flags, missing required fields, invalid field type, or missing/inaccessible `root` (`at`: `"commands[i].root"`) |
+| `invalid_arg` | Invalid CLI arguments, flags, missing required fields, invalid field type (including non-string `ops` entries, located at `"commands[i].ops[j]"`), or missing/inaccessible `root` (`at`: `"commands[i].root"`) |
 | `invalid_workdir` | `--workdir` / `-C` missing, unreadable, or not a directory |
 | `invalid_json` | Request payload is not valid strict JSON |
 | `forbidden_field` | Disallowed key in top-level request, `global`, command, or `ops` item |
@@ -53,7 +53,7 @@
 | `invalid_config` | Config file missing (when explicit), invalid JSON, or violates config schema |
 | `invalid_where` | Empty or unparseable `where` expression |
 | `invalid_query` | Invalid `select`, `sort`, `limit`, or `offset` |
-| `invalid_ops` | Invalid operation shape or overlapping `rename` `from`/`to` |
+| `invalid_ops` | Invalid operation DSL syntax/value/option or overlapping `rename` paths (syntax errors include a 1-based Unicode column) |
 | `reserved_field` | Attempt to mutate `_path`, `_dir`, `_name`, or `_format` |
 | `missing_filter` | Directory `update` missing both `where` and `"all": true` |
 | `io_error` | File/directory discovery, read, or atomic write failure |
@@ -71,6 +71,27 @@
 - In `query` `select`, dotted paths emit flat top-level keys matching the requested path string (preserving escape backslashes, e.g. `"example\\.com/tag"`), not nested objects.
 - Other `\x` escapes and empty segments (`a..b`, `.a`, `a.`) are invalid.
 - During `set`, `add`, or `update`, if an intermediate segment is already a non-object (e.g. string, array, number, bool, null), the operation fails for that file with `path_conflict`.
+
+## `ops` DSL
+
+`update.ops` is a required array of strings. Each string contains one operation on one line, and operations run in array order:
+
+```json
+{
+  "ops": [
+    "set status = 'review'",
+    "add reviewed = false",
+    "unset draft_note",
+    "rename owner to maintainer with overwrite"
+  ]
+}
+```
+
+The four actions are `set <path> = <value>`, `add <path> = <value>`, `unset <path>`, and `rename <source> to <target>`. `with overwrite` is the only supported option and is valid only for `rename`; options are case-sensitive, cannot repeat, and do not accept a value. `rename` rejects ancestor/descendant source and target paths. By default it fails with `rename_conflict` if the destination exists, including when its value is `null`.
+
+Values use JSON decimal-number syntax (the original precision is preserved), lowercase `true`/`false`/`null`, single- or double-quoted strings, nested arrays, and ordered objects with quoted string keys and `:` separators. Trailing commas and duplicate decoded object keys are invalid. Strings support `\\`, `\'`, `\"`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX`; unpaired Unicode surrogates are rejected.
+
+Bare paths accept Unicode letters, combining marks, numbers, `_`, `.`, `-`, and `\\`. Quote a whole path to include spaces or punctuation; quoted paths are decoded before dotted-path parsing. Action keywords such as `to` and `with` may be field names in path positions. An invalid `ops` array type or non-string item returns `invalid_arg`; empty strings and DSL errors return `invalid_ops` with a 1-based Unicode character column. Reserved metadata paths return `reserved_field`. All commands are prevalidated before any file is written, including when a later command contains invalid DSL.
 
 ## Advanced Evaluation & Execution Semantics
 

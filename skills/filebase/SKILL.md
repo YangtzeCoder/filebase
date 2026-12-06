@@ -91,8 +91,8 @@ First preview matched files and field diffs without writing to disk:
       "where": "status = 'draft'",
       "dry_run": true,
       "ops": [
-        {"op": "set", "path": "status", "value": "review"},
-        {"op": "add", "path": "reviewed", "value": false}
+        "set status = 'review'",
+        "add reviewed = false"
       ]
     }
   ]
@@ -113,7 +113,7 @@ Set `root` to a supported file path to update only that file. A single-file upda
       "cmd": "update",
       "root": "notes/todo.json",
       "ops": [
-        {"op": "set", "path": "status", "value": "done"}
+        "set status = 'done'"
       ]
     }
   ]
@@ -129,7 +129,7 @@ Set `root` to a supported file path to update only that file. A single-file upda
   "version": 1,
   "global": {"format": "yaml", "strict": true},
   "commands": [
-    {"cmd": "update", "where": "env = 'staging'", "ops": [{"op": "rename", "from": "owner", "to": "maintainer"}]},
+    {"cmd": "update", "where": "env = 'staging'", "ops": ["rename owner to maintainer"]},
     {"cmd": "query", "where": "env = 'staging'", "select": ["_path", "maintainer"]}
   ]
 }
@@ -163,7 +163,7 @@ Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version
 | `limit` | integer `>= 0` | `query`, `global.query` | Max records returned after `offset` |
 | `offset` | integer `>= 0` | `query` only | Records skipped before `limit` |
 | `count` | boolean | `query` only | If `true`, omits `records` and `returned` and returns only `total` |
-| `ops` | `object[]` | `update` only (required) | Ordered mutation operations (`set`, `add`, `unset`, `rename`) |
+| `ops` | `string[]` | `update` only (required) | Ordered mutation DSL operations (`set`, `add`, `unset`, `rename`); see [`references/exec-reference.md`](references/exec-reference.md) |
 | `all` | boolean | `update` only | Must be `true` to update a directory without `where` |
 | `dry_run` | boolean | `update`, `global` | Preview `update` without writing; always emits `changes` even if `verbose` is `false` |
 
@@ -181,10 +181,12 @@ Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version
   - **Case-sensitive operators**: Boolean combinators MUST be **UPPERCASE** (`OR`, `AND`, `NOT`, precedence `NOT` > `AND` > `OR`, with `(...)`); word predicates MUST be **lowercase** (`exists`, `not exists`, `contains`, `in`, plus `=`, `!=`, `>`, `>=`, `<`, `<=`).
   - **Strict typing (no implicit coercion)**: Missing fields evaluate to `false` for all binary comparisons. `=` and `!=` require identical value kind (`"1" = 1` and `"1" != 1` are both `false`; when `field` is missing or a different kind, `field != 'x'` is `false`, whereas `NOT field = 'x'` is `true`).
 - **`ops` operations** (evaluated sequentially per matched document):
-  - `{"op":"set","path":"<p>","value":<any>}` — creates missing intermediate objects; overwrites existing.
-  - `{"op":"add","path":"<p>","value":<any>}` — sets `<p>` only if it does not currently exist; otherwise no-op.
-  - `{"op":"unset","path":"<p>"}` — removes `<p>` if it exists; otherwise no-op.
-  - `{"op":"rename","from":"<p1>","to":"<p2>","overwrite":false}` — fails with `rename_conflict` if `to` exists and `overwrite` is `false` or omitted.
+  - `"set <path> = <value>"` — creates missing intermediate objects; overwrites existing.
+  - `"add <path> = <value>"` — sets `<path>` only if it does not currently exist (including when its value is `null`); otherwise no-op.
+  - `"unset <path>"` — removes `<path>` if it exists; otherwise no-op.
+  - `"rename <source> to <target> [with overwrite]"` — fails with `rename_conflict` if the target exists and `with overwrite` is omitted.
+  - Values are JSON-like literals, including strings, exact decimal numbers, booleans, `null`, nested arrays, and ordered objects. Quote paths containing spaces or punctuation; escape literal dots/backslashes per the reference. Invalid operations report `invalid_ops` with a 1-based Unicode column.
+  - Quote paths that start with an ASCII digit (`0`–`9`) or a minus sign followed by an ASCII digit. For example, use `"set '01' = 2"` or `"set '1.name' = 2"` in `ops`.
   - Writing `null` into a `.toml` file fails with `unsupported_null`. No-op files are counted in `unchanged` and never written to disk.
 
 ## Output Contract

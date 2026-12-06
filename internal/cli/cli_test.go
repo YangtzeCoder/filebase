@@ -29,7 +29,7 @@ func TestExecRunsUpdateThenQuery(t *testing.T) {
 		"version":1,
 		"global":{"no_config":true},
 		"commands":[
-			{"cmd":"update","where":"status = 'draft'","ops":[{"op":"set","path":"status","value":"active"}]},
+			{"cmd":"update","where":"status = 'draft'","ops":["set status = 'active'"]},
 			{"cmd":"query","where":"status = 'active'","select":["_path","status","title","missing"]}
 		]
 	}`
@@ -74,7 +74,7 @@ func TestExecPrevalidationPreventsWritesAndAggregatesErrors(t *testing.T) {
 	}{
 		{
 			name:    "invalid expression and reserved field",
-			command: `{"cmd":"update","root":"record.json","where":"status =","ops":[{"op":"set","path":"_path","value":"bad"}]}`,
+			command: `{"cmd":"update","root":"record.json","where":"status =","ops":["set _path = 'bad'"]}`,
 			wantErrors: []errs.Error{
 				{Code: "invalid_where", At: "commands[1].where"},
 				{Code: "reserved_field", At: "commands[1].ops[0].path"},
@@ -99,13 +99,134 @@ func TestExecPrevalidationPreventsWritesAndAggregatesErrors(t *testing.T) {
 			request := fmt.Sprintf(`{
 				"version":1,
 				"commands":[
-					{"cmd":"update","root":"record.json","ops":[{"op":"set","path":"status","value":"active"}]},
+					{"cmd":"update","root":"record.json","ops":["set status = 'active'"]},
 					%s
 				]
 			}`, test.command)
 			assertExecPrevalidationFailure(t, root, request, test.wantErrors...)
 			assertTestFileUnchanged(t, path, initial, mtime)
 		})
+	}
+}
+
+func TestExecDSLPrevalidationRejectsNonStringAndPreventsEarlierWrites(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "record.json")
+	const initial = `{"status":"draft"}`
+	mtime := writeTestFileWithFixedMtime(t, path, initial)
+	request := `{
+		"version":1,
+		"global":{"no_config":true},
+		"commands":[
+			{"cmd":"update","root":"record.json","ops":["set status = 'active'"]},
+			{"cmd":"update","root":"record.json","ops":["set status = 'invalid'",false]}
+		]
+	}`
+	assertExecPrevalidationFailure(t, root, request, errs.Error{
+		Code: "invalid_arg",
+		At:   "commands[1].ops[1]",
+	})
+	assertTestFileUnchanged(t, path, initial, mtime)
+
+	assertExecPrevalidationFailure(t, root,
+		`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":{}}]}`,
+		errs.Error{Code: "invalid_arg", At: "commands[0].ops"},
+	)
+}
+
+func TestExecDSLOperationsApplyInOrder(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "record.json")
+	writeTestFile(t, path, `{"status":"draft","obsolete":true,"to":"moved","with":null}`)
+	request := `{
+		"version":1,
+		"global":{"no_config":true},
+		"commands":[{"cmd":"update","root":"record.json","ops":[
+			"set status = 'review'",
+			"add status = 'ignored'",
+			"add with = 'ignored'",
+			"unset obsolete",
+			"set meta.items = ['a,b', \"with overwrite\", null, []]",
+			"rename to to with with overwrite"
+		]}]
+	}`
+	response := runExec(t, root, request)
+	if response.Status != "ok" {
+		t.Fatalf("DSL update response = %+v", response)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var record struct {
+		Status string `json:"status"`
+		With   string `json:"with"`
+		Meta   struct {
+			Items []any `json:"items"`
+		} `json:"meta"`
+		Obsolete any `json:"obsolete"`
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Status != "review" || record.With != "moved" || len(record.Meta.Items) != 4 ||
+		record.Meta.Items[0] != "a,b" || record.Meta.Items[1] != "with overwrite" ||
+		record.Meta.Items[2] != nil || record.Meta.Items[3] == nil || record.Obsolete != nil {
+		t.Fatalf("updated record = %+v", record)
+	}
+}
+
+func TestExecDSLReportsSyntaxColumnAndSupportsEmptyOps(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "record.json"), `{"status":"draft"}`)
+	invalid := runExec(t, root, `{
+		"version":1,
+		"global":{"no_config":true},
+		"commands":[{"cmd":"update","root":"record.json","ops":["set café = 1 extra"]}]
+	}`)
+	if invalid.Status != "failed" || len(invalid.Errors) != 1 ||
+		invalid.Errors[0].Code != "invalid_ops" || invalid.Errors[0].At != "commands[0].ops[0]" ||
+		!strings.Contains(invalid.Errors[0].Msg, "column 14") {
+		t.Fatalf("invalid DSL response = %+v", invalid)
+	}
+
+	empty := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":[]}]}`)
+	if empty.Status != "ok" {
+		t.Fatalf("empty operations response = %+v", empty)
+	}
+}
+
+func TestExecDSLRenameOverwriteWithNullTarget(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "record.json")
+	const initial = `{"source":"replacement","target":null}`
+	mtime := writeTestFileWithFixedMtime(t, path, initial)
+
+	conflict := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":["rename source to target"]}]}`)
+	if conflict.Status != "failed" || len(conflict.Results) != 1 {
+		t.Fatalf("rename conflict response = %+v", conflict)
+	}
+	var result struct {
+		Errors []errs.Error `json:"errors"`
+	}
+	if err := json.Unmarshal(conflict.Results[0], &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Errors) != 1 || result.Errors[0].Code != "rename_conflict" {
+		t.Fatalf("rename conflict errors = %+v", result.Errors)
+	}
+	assertTestFileUnchanged(t, path, initial, mtime)
+
+	overwritten := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":["rename source to target with overwrite"]}]}`)
+	if overwritten.Status != "ok" {
+		t.Fatalf("rename overwrite response = %+v", overwritten)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"target": "replacement"`) || strings.Contains(string(data), `"source"`) {
+		t.Fatalf("renamed file contents = %s", data)
 	}
 }
 
@@ -145,7 +266,7 @@ func TestExecRejectsDirectoryUpdateWithoutFilter(t *testing.T) {
 			mtime := writeTestFileWithFixedMtime(t, path, initial)
 			request := fmt.Sprintf(`{
 				"version":1,
-				"commands":[{"cmd":"update","ops":[{"op":"set","path":"status","value":"active"}]%s}]
+				"commands":[{"cmd":"update","ops":["set status = 'active'"]%s}]
 			}`, test.where)
 			assertExecPrevalidationFailure(t, root, request, errs.Error{Code: "missing_filter", At: "commands[0]"})
 			assertTestFileUnchanged(t, path, initial, mtime)
@@ -161,7 +282,7 @@ func TestExecDryRunAndNoOpSkipWrites(t *testing.T) {
 	request := `{
 		"version":1,
 		"global":{"no_config":true},
-		"commands":[{"cmd":"update","all":true,"dry_run":true,"ops":[{"op":"set","path":"status","value":"active"}]}]
+		"commands":[{"cmd":"update","all":true,"dry_run":true,"ops":["set status = 'active'"]}]
 	}`
 	response := runExec(t, root, request)
 	if response.Status != "ok" {
@@ -186,7 +307,7 @@ func TestExecDryRunAndNoOpSkipWrites(t *testing.T) {
 		t.Fatalf("dry-run wrote file: %q", got)
 	}
 
-	noOpRequest := `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","where":"status = 'draft'","ops":[{"op":"set","path":"status","value":"draft"}]}]}`
+	noOpRequest := `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","where":"status = 'draft'","ops":["set status = 'draft'"]}]}`
 	response = runExec(t, root, noOpRequest)
 	var noOp struct {
 		Modified  int `json:"modified"`
@@ -269,7 +390,7 @@ func TestExecBatchUpdateWithMalformedFile(t *testing.T) {
 			request := fmt.Sprintf(`{
 				"version":1,
 				"commands":[
-					{"cmd":"update","all":true,"strict":%t,"ops":[{"op":"set","path":"status","value":"active"}]},
+					{"cmd":"update","all":true,"strict":%t,"ops":["set status = 'active'"]},
 					{"cmd":"query","include":["a.json","z.json"],"where":"status = 'active'","count":true}
 				]
 			}`, test.strict)
@@ -406,7 +527,7 @@ func TestExecUpdateScanFailureReportsDryRun(t *testing.T) {
 			if test.dryRun {
 				dryRun = "true"
 			}
-			request := `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","all":true,"dry_run":` + dryRun + `,"ops":[{"op":"set","path":"k","value":2}]}]}`
+			request := `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","all":true,"dry_run":` + dryRun + `,"ops":["set k = 2"]}]}`
 			response := runExec(t, root, request)
 			if response.Status != "failed" || len(response.Results) != 1 {
 				t.Fatalf("scan failure response = %+v", response)
@@ -714,28 +835,28 @@ func TestExecUpdateErrorCodesUseTypedErrors(t *testing.T) {
 			name:      "nullable path conflict",
 			file:      "record.json",
 			data:      `{"nullable":0}`,
-			operation: `{"op":"set","path":"nullable.member","value":1}`,
+			operation: `set nullable.member = 1`,
 			wantCode:  "path_conflict",
 		},
 		{
 			name:      "target path conflict",
 			file:      "record.json",
 			data:      `{"target_dir":0}`,
-			operation: `{"op":"set","path":"target_dir.member","value":1}`,
+			operation: `set target_dir.member = 1`,
 			wantCode:  "path_conflict",
 		},
 		{
 			name:      "null value in TOML field named target",
 			file:      "target.toml",
 			data:      "nullable_target = 0\n",
-			operation: `{"op":"set","path":"nullable_target","value":null}`,
+			operation: `set nullable_target = null`,
 			wantCode:  "unsupported_null",
 		},
 		{
 			name:      "rename conflict with null and target in key",
 			file:      "record.json",
 			data:      `{"source":1,"null_target":2}`,
-			operation: `{"op":"rename","from":"source","to":"null_target"}`,
+			operation: `rename source to null_target`,
 			wantCode:  "rename_conflict",
 		},
 	}
@@ -745,7 +866,7 @@ func TestExecUpdateErrorCodesUseTypedErrors(t *testing.T) {
 			root := t.TempDir()
 			writeTestFile(t, filepath.Join(root, test.file), test.data)
 			request := fmt.Sprintf(
-				`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":%q,"ops":[%s]}]}`,
+				`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":%q,"ops":[%q]}]}`,
 				test.file, test.operation,
 			)
 			response := runExec(t, root, request)
