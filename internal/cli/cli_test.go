@@ -134,6 +134,54 @@ func TestExecDSLPrevalidationRejectsNonStringAndPreventsEarlierWrites(t *testing
 	)
 }
 
+func TestExecRejectsSymlinkRootsBeforeAnyWrite(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+	}{
+		{"query file link", `{"cmd":"query","root":"link.json"}`},
+		{"preview file link", `{"cmd":"update","root":"link.json","dry_run":true,"ops":["set status = 'review'"]}`},
+		{"update file link", `{"cmd":"update","root":"link.json","ops":["set status = 'review'"]}`},
+		{"query directory link", `{"cmd":"query","root":"dir-link"}`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			outside := t.TempDir()
+			local := filepath.Join(root, "record.json")
+			target := filepath.Join(outside, "target.json")
+			const initial = `{"status":"draft"}`
+			localMtime := writeTestFileWithFixedMtime(t, local, initial)
+			targetMtime := writeTestFileWithFixedMtime(t, target, initial)
+			fileLink := filepath.Join(root, "link.json")
+			if err := os.Symlink(target, fileLink); err != nil {
+				t.Skipf("symlinks are unavailable: %v", err)
+			}
+			dirLink := filepath.Join(root, "dir-link")
+			if err := os.Symlink(outside, dirLink); err != nil {
+				t.Fatal(err)
+			}
+
+			request := fmt.Sprintf(`{
+				"version":1,
+				"commands":[
+					{"cmd":"update","root":"record.json","ops":["set status = 'active'"]},
+					%s
+				]
+			}`, test.command)
+			assertExecPrevalidationFailure(t, root, request, errs.Error{Code: "invalid_arg", At: "commands[1].root"})
+			assertTestFileUnchanged(t, local, initial, localMtime)
+			assertTestFileUnchanged(t, target, initial, targetMtime)
+			if got, err := os.Readlink(fileLink); err != nil || got != target {
+				t.Errorf("file link target = %q, %v; want %q", got, err, target)
+			}
+			if got, err := os.Readlink(dirLink); err != nil || got != outside {
+				t.Errorf("directory link target = %q, %v; want %q", got, err, outside)
+			}
+		})
+	}
+}
+
 func TestExecDSLOperationsApplyInOrder(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "record.json")

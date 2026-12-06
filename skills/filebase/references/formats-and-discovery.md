@@ -10,7 +10,8 @@
 - **Excluded paths**:
   - `.filebase/` (and any path inside `.filebase`) is permanently excluded.
   - `.git` and `node_modules` directories are skipped by default unless explicitly targeted by an `include` glob pattern.
-  - Symbolic links are never followed or included.
+  - Directory scans skip symbolic link entries, including those matched by `include`.
+- **Explicit `root`**: Pass a regular file or directory. A path can resolve through symbolic links in its parent directories. If a path contains a link, verify the resolved target and use that path for an update.
 - **Glob matching**: `include` and `exclude` use `doublestar` globs matched against POSIX relative `_path`. A file must match at least one `include` pattern (if non-empty) and match zero `exclude` patterns.
 - **`max_depth`**: `1` scans only files directly inside `root`; `2` includes one subdirectory level, etc.
 

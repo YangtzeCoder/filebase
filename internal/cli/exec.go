@@ -279,9 +279,13 @@ func prepareCommand(command, global model.OrderedObject, name, at, workdir strin
 		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", fmt.Sprintf("cannot resolve root: %v", err)))
 		return preparedCommand{}, failures
 	}
-	rootInfo, err := os.Stat(root)
+	rootInfo, err := os.Lstat(root)
 	if err != nil {
 		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", fmt.Sprintf("root %q cannot be accessed: %v", rootText, err)))
+		return preparedCommand{}, failures
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 {
+		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", "root must not be a symbolic link"))
 		return preparedCommand{}, failures
 	}
 	if !rootInfo.IsDir() && !rootInfo.Mode().IsRegular() {

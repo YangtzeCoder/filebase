@@ -49,9 +49,12 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve root %q: %w", root, err)
 	}
-	info, err := os.Stat(absoluteRoot)
+	info, err := os.Lstat(absoluteRoot)
 	if err != nil {
-		return nil, fmt.Errorf("stat root %q: %w", root, err)
+		return nil, fmt.Errorf("inspect root %q: %w", root, err)
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return []File{}, nil
 	}
 	if insideFilebaseDir(absoluteRoot) {
 		return []File{}, nil

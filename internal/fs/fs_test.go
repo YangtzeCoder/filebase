@@ -253,6 +253,22 @@ func TestDiscoverDepthAndSingleFileRoot(t *testing.T) {
 	}
 }
 
+func TestDiscoverSkipsSymlinkFileRoot(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "record.json")
+	if err := os.WriteFile(target, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+
+	files, err := Discover(link, DiscoverOptions{})
+	if err != nil || len(files) != 0 {
+		t.Fatalf("Discover(%q) = %+v, %v; want no files", link, files, err)
+	}
+}
+
 func TestDiscoverExcludesFilebaseSymlinkRoots(t *testing.T) {
 	root := t.TempDir()
 	config := filepath.Join(root, ".filebase", "config.json")

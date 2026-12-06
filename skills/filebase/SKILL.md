@@ -174,7 +174,7 @@ Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version
 ## Core Syntax & Rules
 
 - **Built-in read-only metadata**: `_path` (POSIX relative path), `_dir`, `_name`, `_format` (`"json"`, `"md-frontmatter"`, `"yaml"`, `"toml"`). Discovery `format` filter uses `"md"` (not `"md-frontmatter"`). Omitting `select` returns document fields plus `_path` and `_format` (without `_dir` and `_name`). All four are read-only and cannot be targeted by `ops` (`reserved_field`).
-- **File discovery**: Supports `.json`, `.md`, `.yaml`, `.yml`, and `.toml` (case-insensitive). `.filebase/` is permanently excluded; `.git` and `node_modules` are skipped unless targeted by `include`; symbolic links are never followed.
+- **File discovery**: Supports `.json`, `.md`, `.yaml`, `.yml`, and `.toml` (case-insensitive). Scans skip symbolic links, permanently exclude `.filebase/`, and skip `.git` and `node_modules` unless targeted by `include`. Pass a regular file or directory as `root` and verify the resolved target if the path goes through a linked parent directory.
 - **Dotted paths**: Segments are separated by `.` (e.g. `meta.author.name`). `set` and `add` create missing intermediate objects automatically (for literal `.` / `\` escaping and `path_conflict`, see [`references/exec-reference.md`](references/exec-reference.md)).
 - **`where` expressions**:
   - **Identifier restriction**: `where` field paths only match `[A-Za-z_][A-Za-z0-9_.\\]*`. Keys with `-`, `/`, non-ASCII characters, or a leading digit fail with `invalid_where` (even though they work in `select` and `ops`); query without `where` using `select` and filter client-side.
