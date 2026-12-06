@@ -1,13 +1,13 @@
 ---
 name: filebase
-description: Query, count, and safely batch-update structured text files (JSON, Markdown Front Matter, YAML, and TOML) in a local directory via the filebase CLI. Use when filtering, sorting, paginating, projecting, or mutating fields across multiple structured files while preserving Markdown bodies, previewing with dry_run, and writing atomically. Not for general source-code editing or plain text without Front Matter.
+description: Query, count, and safely update individual or batches of structured text files (JSON, Markdown Front Matter, YAML, and TOML) via the filebase CLI. Use when filtering, sorting, paginating, projecting, or mutating fields in structured files while preserving Markdown bodies, previewing with dry_run, and writing atomically. Not for general source-code editing or plain text without Front Matter.
 metadata:
   version: "0.1.0"
 ---
 
 # filebase
 
-`filebase` treats JSON (`.json`), Markdown Front Matter (`.md`), YAML (`.yaml`, `.yml`), and TOML (`.toml`) files in a directory tree as structured records for querying and atomic batch updates.
+`filebase` treats JSON (`.json`), Markdown Front Matter (`.md`), YAML (`.yaml`, `.yml`), and TOML (`.toml`) files in a directory tree as structured records for querying and atomic updates to either one file or a batch of files.
 
 ## Invocation
 
@@ -101,7 +101,26 @@ First preview matched files and field diffs without writing to disk:
 
 After verifying `matched`, `modified`, and `changes`, re-run without `"dry_run": true` (add `"verbose": true` if you want `changes` included in the real write response).
 
-### 4. Multi-command request
+### 4. Update one file
+
+Set `root` to a supported file path to update only that file. A single-file update does not require `where` or `"all": true`:
+
+```json
+{
+  "version": 1,
+  "commands": [
+    {
+      "cmd": "update",
+      "root": "notes/todo.json",
+      "ops": [
+        {"op": "set", "path": "status", "value": "done"}
+      ]
+    }
+  ]
+}
+```
+
+### 5. Multi-command request
 
 `commands` executes sequentially in order. A `query` failure under `"strict": true`, a discovery `io_error`, or a `strict: true` `update` failure stops execution and marks remaining commands `"status": "skipped"`.
 
@@ -118,7 +137,7 @@ After verifying `matched`, `modified`, and `changes`, re-run without `"dry_run":
 
 ## Safety Rules
 
-- **Preview before mutating**: Run batch `update` with `"dry_run": true` before writing, unless the user explicitly asks to skip preview on a trivial targeted edit.
+- **Preview before mutating**: Run `update` with `"dry_run": true` before writing, especially for batches, unless the user explicitly asks to skip preview on a trivial single-file edit.
 - **Never guess `"all": true`**: Directory-level `update` without `where` is rejected (`missing_filter`). Only pass `"all": true` when the user explicitly intends to modify every matching file in the directory.
 - **Write-back behavior**: Unchanged files are never rewritten. In `.md` files, the Markdown body is preserved byte-for-byte. When a file actually changes, rewritten JSON, YAML, TOML, and Front Matter drop comments and custom spacing/formatting.
 
