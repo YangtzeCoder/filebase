@@ -330,22 +330,41 @@ func TestExecDryRunAndNoOpSkipWrites(t *testing.T) {
 	request := `{
 		"version":1,
 		"global":{"no_config":true},
-		"commands":[{"cmd":"update","all":true,"dry_run":true,"ops":["set status = 'active'"]}]
+		"commands":[
+			{"cmd":"update","all":true,"dry_run":true,"ops":["set status = 'active'"]},
+			{"cmd":"update","where":"status = 'draft'","dry_run":true,"ops":["set status = 'draft'"]},
+			{"cmd":"update","where":"status = 'missing'","dry_run":true,"ops":["set status = 'active'"]}
+		]
 	}`
 	response := runExec(t, root, request)
-	if response.Status != "ok" {
+	if response.Status != "ok" || len(response.Results) != 3 {
 		t.Fatalf("dry-run response = %+v", response)
 	}
-	var result struct {
-		DryRun   bool `json:"dry_run"`
-		Matched  int  `json:"matched"`
-		Modified int  `json:"modified"`
-	}
-	if err := json.Unmarshal(response.Results[0], &result); err != nil {
-		t.Fatal(err)
-	}
-	if !result.DryRun || result.Matched != 1 || result.Modified != 1 {
-		t.Fatalf("dry-run result = %+v", result)
+	for i, want := range []struct {
+		matched   int
+		modified  int
+		unchanged int
+	}{
+		{matched: 1, modified: 1},
+		{matched: 1, unchanged: 1},
+		{matched: 0},
+	} {
+		var result struct {
+			DryRun    bool            `json:"dry_run"`
+			Matched   int             `json:"matched"`
+			Modified  int             `json:"modified"`
+			Unchanged int             `json:"unchanged"`
+			Changes   json.RawMessage `json:"changes"`
+		}
+		if err := json.Unmarshal(response.Results[i], &result); err != nil {
+			t.Fatal(err)
+		}
+		if !result.DryRun || result.Matched != want.matched || result.Modified != want.modified || result.Unchanged != want.unchanged {
+			t.Errorf("dry-run result %d = %s, want counters %+v", i, response.Results[i], want)
+		}
+		if hasChanges := result.Changes != nil; hasChanges != (want.modified > 0) {
+			t.Errorf("dry-run result %d has changes = %t: %s", i, hasChanges, response.Results[i])
+		}
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {

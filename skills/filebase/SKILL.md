@@ -99,7 +99,7 @@ Use `dry_run` to inspect matched files and field diffs without writing to disk:
 }
 ```
 
-If applying after the preview, check `matched`, `modified`, and any `changes`, then re-run without `"dry_run": true`. Add `"verbose": true` to include any `changes` in the write response.
+If you preview before applying, check the preview status, `matched`, and `modified`. Treat an omitted `changes` in a successful preview as an empty change list. To apply, re-run without `"dry_run": true`. Add `"verbose": true` to include any `changes` in the write response.
 
 ### 4. Update one file
 
@@ -165,7 +165,7 @@ Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version
 | `count` | boolean | `query` only | If `true`, omits `records` and `returned` and returns only `total` |
 | `ops` | `string[]` | `update` only (required) | Ordered mutation DSL operations (`set`, `add`, `unset`, `rename`); see [`references/exec-reference.md`](references/exec-reference.md) |
 | `all` | boolean | `update` only | Must be `true` to update a directory without `where` |
-| `dry_run` | boolean | `update`, `global` | Preview `update` without writing; emits `changes` when modifications exist, even if `verbose` is `false` |
+| `dry_run` | boolean | `update`, `global` | Preview `update` without writing. Emits `changes` for proposed modifications even when `verbose` is `false`. Omits `changes` when `modified` is `0`. |
 
 - Unknown or out-of-scope fields are rejected (`forbidden_field`).
 - In `global`, `select`, `sort`, and `limit` must be nested under `global.query` (e.g. `{"global":{"query":{"limit":20}}}`).
