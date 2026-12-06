@@ -78,9 +78,9 @@ Always resolve `<skill-dir>` as the directory containing this `SKILL.md` file (d
 }
 ```
 
-### 3. Safe two-step update (`dry_run` then apply)
+### 3. Preview an update (`dry_run`)
 
-First preview matched files and field diffs without writing to disk:
+Use `dry_run` to inspect matched files and field diffs without writing to disk:
 
 ```json
 {
@@ -99,7 +99,7 @@ First preview matched files and field diffs without writing to disk:
 }
 ```
 
-After verifying `matched`, `modified`, and `changes`, re-run without `"dry_run": true` (add `"verbose": true` if you want `changes` included in the real write response).
+If applying after the preview, check `matched`, `modified`, and any `changes`, then re-run without `"dry_run": true`. Add `"verbose": true` to include any `changes` in the write response.
 
 ### 4. Update one file
 
@@ -137,7 +137,7 @@ Set `root` to a supported file path to update only that file. A single-file upda
 
 ## Safety Rules
 
-- **Preview before mutating**: Run `update` with `"dry_run": true` before writing, especially for batches, unless the user explicitly asks to skip preview on a trivial single-file edit.
+- **Choose when to preview**: Use `dry_run` when the user asks to see changes before applying them or when a preview would help verify the scope or impact of an update, such as a broad batch or an uncertain filter. Apply clear, low-risk updates directly when a preview adds little value.
 - **Never guess `"all": true`**: Directory-level `update` without `where` is rejected (`missing_filter`). Only pass `"all": true` when the user explicitly intends to modify every matching file in the directory.
 - **Write-back behavior**: Unchanged files are never rewritten. In `.md` files, the Markdown body is preserved byte-for-byte. When a file actually changes, rewritten JSON, YAML, TOML, and Front Matter drop comments and custom spacing/formatting.
 
@@ -165,7 +165,7 @@ Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version
 | `count` | boolean | `query` only | If `true`, omits `records` and `returned` and returns only `total` |
 | `ops` | `string[]` | `update` only (required) | Ordered mutation DSL operations (`set`, `add`, `unset`, `rename`); see [`references/exec-reference.md`](references/exec-reference.md) |
 | `all` | boolean | `update` only | Must be `true` to update a directory without `where` |
-| `dry_run` | boolean | `update`, `global` | Preview `update` without writing; always emits `changes` even if `verbose` is `false` |
+| `dry_run` | boolean | `update`, `global` | Preview `update` without writing; emits `changes` when modifications exist, even if `verbose` is `false` |
 
 - Unknown or out-of-scope fields are rejected (`forbidden_field`).
 - In `global`, `select`, `sort`, and `limit` must be nested under `global.query` (e.g. `{"global":{"query":{"limit":20}}}`).
