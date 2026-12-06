@@ -1,0 +1,94 @@
+v*:
+  tag_push:
+    - docker:
+        image: golang:1.27
+      stages:
+        - name: verify-and-test
+          script: |
+            set -eu
+            TAG="${CNB_BRANCH}"
+            case "$TAG" in
+              v*) ;;
+              *) echo "Tag must start with v: $TAG" >&2; exit 1 ;;
+            esac
+            VERSION=${TAG#v}
+            if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+              echo "Invalid SemVer tag: $TAG" >&2
+              exit 1
+            fi
+
+            FILE_VER=$(tr -d '\r\n' < skills/filebase/VERSION | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            if [ "$FILE_VER" != "$VERSION" ]; then
+              echo "skills/filebase/VERSION ($FILE_VER) != tag version ($VERSION)" >&2
+              exit 1
+            fi
+
+            SKILL_VER=$(awk '
+              BEGIN { fm = 0; in_meta = 0 }
+              NR == 1 && /^---[[:space:]]*$/ { fm = 1; next }
+              fm && /^---[[:space:]]*$/ { exit }
+              fm && /^metadata:[[:space:]]*$/ { in_meta = 1; next }
+              fm && in_meta && /^[^[:space:]]/ { in_meta = 0 }
+              fm && in_meta && /^[[:space:]]+version:[[:space:]]*/ {
+                sub(/^[[:space:]]+version:[[:space:]]*/, "")
+                gsub(/^["'\'']|["'\'']$/, "")
+                gsub(/[[:space:]]+$/, "")
+                print
+                exit
+              }
+            ' skills/filebase/SKILL.md)
+            if [ "$SKILL_VER" != "$VERSION" ]; then
+              echo "skills/filebase/SKILL.md metadata.version ($SKILL_VER) != tag version ($VERSION)" >&2
+              exit 1
+            fi
+
+            go test ./...
+
+        - name: build-release-assets
+          script: |
+            set -eu
+            VERSION="${CNB_BRANCH#v}"
+            rm -rf dist
+            mkdir -p dist
+
+            for target in \
+              "darwin/arm64" \
+              "darwin/amd64" \
+              "linux/arm64" \
+              "linux/amd64" \
+              "windows/amd64" \
+              "windows/arm64"
+            do
+              GOOS=${target%/*}
+              GOARCH=${target#*/}
+              EXT=""
+              if [ "$GOOS" = "windows" ]; then
+                EXT=".exe"
+              fi
+              ASSET="filebase-v${VERSION}-${GOOS}-${GOARCH}${EXT}"
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
+                -trimpath \
+                -ldflags "-s -w -X filebase/internal/cli.version=${VERSION}" \
+                -o "dist/${ASSET}" \
+                ./cmd/filebase
+            done
+
+            (cd dist && sha256sum filebase-v* > checksums.txt)
+
+            COUNT=$(ls -1 dist | wc -l | tr -d '[:space:]')
+            if [ "$COUNT" -ne 7 ]; then
+              echo "Expected 7 release assets in dist/, found $COUNT" >&2
+              exit 1
+            fi
+
+        - name: create-release
+          type: git:release
+          options:
+            title: "${CNB_BRANCH}"
+            latest: true
+
+        - name: upload-attachments
+          image: cnbcool/attachments:latest
+          settings:
+            attachments:
+              - "./dist/*"

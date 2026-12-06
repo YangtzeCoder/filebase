@@ -800,7 +800,7 @@ func TestExecAppliesProjectConfigAndCanDisableIt(t *testing.T) {
 
 func TestWorkdirAndVersionOutput(t *testing.T) {
 	code, outputText := runCLI(t, t.TempDir(), "--version")
-	if code != 0 || !strings.Contains(outputText, `"status":"ok"`) || !strings.Contains(outputText, `"version":"0.1.0"`) {
+	if code != 0 || !strings.Contains(outputText, `"status":"ok"`) || !strings.Contains(outputText, fmt.Sprintf(`"version":%q`, version)) {
 		t.Fatalf("version output = code %d, %s", code, outputText)
 	}
 	code, outputText = runCLI(t, "", "-C", filepath.Join(t.TempDir(), "missing"), "config", "show")

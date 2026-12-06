@@ -15,7 +15,7 @@ import (
 	"filebase/internal/output"
 )
 
-const version = "0.1.0"
+var version = "dev"
 
 func Execute(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	root := newRoot(stdin, stdout)
