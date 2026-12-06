@@ -2,7 +2,7 @@
 name: filebase
 description: Query, count, and safely update individual or batches of structured text files (JSON, Markdown Front Matter, YAML, and TOML) via the filebase CLI. Use when filtering, sorting, paginating, projecting, or mutating fields in structured files while preserving Markdown bodies, previewing with dry_run, and writing atomically. Not for general source-code editing or plain text without Front Matter.
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # filebase
