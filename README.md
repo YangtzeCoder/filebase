@@ -72,11 +72,9 @@ Skill 运行时会按版本缓存对应平台的 `filebase` 可执行文件，�
 
 ## 参考文档
 
-如需了解 Skill 用法或底层 `exec` 协议与配置细节，可查阅：
+如需了解 Skill 用法、底层 `exec` 协议或配置与格式细节，可查阅：
 
-- [Skill 使用说明](./skills/filebase/SKILL.md)
-- [`exec` 协议参考](./skills/filebase/references/exec-protocol.md)
-- [`config` 与格式规则](./skills/filebase/references/config-and-formats.md)
+- [Skill 使用说明与完整协议参考](./skills/filebase/SKILL.md)
 
 ## 许可证
 

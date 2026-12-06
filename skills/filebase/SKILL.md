@@ -23,22 +23,24 @@ Always resolve `<skill-dir>` as the directory containing this `SKILL.md` file (d
      powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\ensure.ps1"
      ```
 
-2. **Invoke `<bin>` directly** via `exec -` on `stdin` (pass `-C <dir>` or `"root"` instead of relying on `cd`):
+2. **Invoke `<bin>` directly** via `filebase [-C|--workdir <dir>] exec <json|->` (prefer `exec -` on `stdin`; `-C <dir>` / `--workdir <dir>` is optional and defaults to `.`, the current working directory; to target another directory without relying on `cd`, pass `-C <dir>` or set `"root"` in the request):
    - **macOS / Linux / Windows (Git Bash / MSYS2)**:
      ```sh
-     "<bin>" -C "<target-dir>" exec - <<'EOF'
+     "<bin>" exec - <<'EOF'
      {"version":1,"commands":[{"cmd":"query","count":true}]}
      EOF
      ```
+     Or target another directory explicitly with `-C` / `--workdir`: `"<bin>" -C "<target-dir>" exec - <<'EOF'`.
    - **Windows (PowerShell)** (prefix UTF-8 encoding so PowerShell 5.1 does not mangle non-ASCII `stdin`/`stdout`):
      ```powershell
      [Console]::OutputEncoding=$OutputEncoding=[Text.Encoding]::UTF8
      @'
      {"version":1,"commands":[{"cmd":"query","count":true}]}
-     '@ | & "<bin>" -C "<target-dir>" exec -
+     '@ | & "<bin>" exec -
      ```
+     Or target another directory explicitly with `-C` / `--workdir`: `@' ... '@ | & "<bin>" -C "<target-dir>" exec -`.
 
-Always prefer `exec -` via `stdin` over inline JSON arguments (especially on Windows PowerShell, where inline JSON arguments strip `"`).
+`exec` validates the entire request and config before touching any target file — any pre-validation error aborts with zero disk writes. Always prefer `exec -` via `stdin` over inline JSON arguments (especially on Windows PowerShell, where inline JSON arguments strip `"`).
 
 ## Quick-Start Recipes
 
@@ -114,34 +116,66 @@ After verifying `matched`, `modified`, and `changes`, re-run without `"dry_run":
 }
 ```
 
-## Core Syntax Cheatsheet
-
-- **Supported files**: `.json`, `.md` (Front Matter delimited by `---` only; `.md` files without opening `---` are ignored), `.yaml`/`.yml`, `.toml`. `.filebase/` is always ignored; `.git` and `node_modules` are skipped unless targeted by `include`; symlinks are skipped.
-- **Built-in read-only metadata**:
-  - `_path` (POSIX relative path), `_dir`, `_name`, `_format` (`"json"`, `"md-frontmatter"`, `"yaml"`, `"toml"`).
-  - Note: discovery `format` filter uses `"md"` (not `"md-frontmatter"`).
-  - Omitting `select` returns document fields plus `_path` and `_format` (without `_dir` and `_name`).
-- **`where` expression rules (case-sensitive!)**:
-  - Logical operators MUST be **UPPERCASE**: `AND`, `OR`, `NOT`, plus parentheses `(...)`.
-  - Predicates MUST be **lowercase**: `exists`, `not exists`, `contains`, `in`, plus `=`, `!=`, `>`, `>=`, `<`, `<=`.
-  - `"where"` accepts either a single string or an array of strings (joined with `AND`).
-  - Strict typing: no implicit coercion (`"1" = 1` is false; `!=` requires the same value type).
-- **`sort` syntax**: `"field"` or `"+field"` for ascending, `"-field"` for descending. Missing/`null` values sort last; `_path` ascending breaks ties.
-- **`ops` operations**:
-  - `set`: `{"op":"set","path":"a.b","value":1}` (creates missing objects; overwrites existing).
-  - `add`: `{"op":"add","path":"a.b","value":1}` (writes only if path is missing).
-  - `unset`: `{"op":"unset","path":"a.b"}` (no-op if missing).
-  - `rename`: `{"op":"rename","from":"old","to":"new","overwrite":false}` (fails with `rename_conflict` if `to` exists unless `"overwrite": true`).
-
-## Safety & Output Contract
+## Safety Rules
 
 - **Preview before mutating**: Run batch `update` with `"dry_run": true` before writing, unless the user explicitly asks to skip preview on a trivial targeted edit.
 - **Never guess `"all": true`**: Directory-level `update` without `where` is rejected (`missing_filter`). Only pass `"all": true` when the user explicitly intends to modify every matching file in the directory.
 - **Write-back behavior**: Unchanged files are never rewritten. In `.md` files, the Markdown body is preserved byte-for-byte. When a file actually changes, rewritten JSON, YAML, TOML, and Front Matter drop comments and custom spacing/formatting.
-- **Read `stdout` only**: Every invocation emits one compact JSON line on `stdout` (`"status": "ok"` exit `0`, or `"status": "failed"` exit `1`) and leaves `stderr` silent. Always inspect `status` and `errors[].code` (including `bootstrap_failed` from the wrapper).
+
+## `exec` Request Schema
+
+Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version` is required and must be `1`; `global` is optional; `commands` is a required non-empty array; unknown top-level keys fail with `forbidden_field`).
+
+| Field | Type | Scope | Notes |
+| :--- | :--- | :--- | :--- |
+| `cmd` | `"query"` \| `"update"` | `query`, `update` (required) | Command type |
+| `root` | non-empty string | `global`, `query`, `update` | Target directory or single file (resolved relative to `--workdir`, default `.`) |
+| `format` | `"all"` \| `"json"` \| `"md"` \| `"yaml"` \| `"toml"` | `global`, `query`, `update` | Default `"all"`; `"md"` matches `_format: "md-frontmatter"` |
+| `include` | `string[]` | `global`, `query`, `update` | Doublestar globs matched against POSIX `_path` |
+| `exclude` | `string[]` | `global`, `query`, `update` | Doublestar globs matched against POSIX `_path` |
+| `max_depth` | integer `>= 1` | `global`, `query`, `update` | Directory traversal depth (`1` = direct children only) |
+| `strict` | boolean | `global`, `query`, `update` | Abort on first file error (default `false`) |
+| `config` | non-empty string | `global`, `query`, `update` | Explicit path to config JSON file |
+| `no_config` | boolean | `global`, `query`, `update` | Disable reading `.filebase/config.json` |
+| `verbose` | boolean | `global`, `query`, `update` | Include `changes` on real `update` writes (accepted by `query`, no effect) |
+| `where` | string \| `string[]` | `query`, `update` | Array elements `AND`-joined; required for dir `update` unless `"all": true` (optional for single-file `root`) |
+| `select` | `string[]` | `query`, `global.query` | Missing → `null`; dotted paths emit flat keys (`{"meta.x": ...}`); omitted returns doc fields + `_path` + `_format` |
+| `sort` | `string[]` | `query`, `global.query` | `-` desc / `+` or bare asc; missing/`null` last; default & tiebreaker `_path` asc |
+| `limit` | integer `>= 0` | `query`, `global.query` | Max records returned after `offset` |
+| `offset` | integer `>= 0` | `query` only | Records skipped before `limit` |
+| `count` | boolean | `query` only | If `true`, omits `records` and `returned` and returns only `total` |
+| `ops` | `object[]` | `update` only (required) | Ordered mutation operations (`set`, `add`, `unset`, `rename`) |
+| `all` | boolean | `update` only | Must be `true` to update a directory without `where` |
+| `dry_run` | boolean | `update`, `global` | Preview `update` without writing; always emits `changes` even if `verbose` is `false` |
+
+- Unknown or out-of-scope fields are rejected (`forbidden_field`).
+- In `global`, `select`, `sort`, and `limit` must be nested under `global.query` (e.g. `{"global":{"query":{"limit":20}}}`).
+- Merge precedence (highest to lowest): command > `global` > `.filebase/config.json` > built-in defaults (array fields replace rather than concatenate).
+
+## Core Syntax & Rules
+
+- **Built-in read-only metadata**: `_path` (POSIX relative path), `_dir`, `_name`, `_format` (`"json"`, `"md-frontmatter"`, `"yaml"`, `"toml"`). Discovery `format` filter uses `"md"` (not `"md-frontmatter"`). Omitting `select` returns document fields plus `_path` and `_format` (without `_dir` and `_name`). All four are read-only and cannot be targeted by `ops` (`reserved_field`).
+- **File discovery**: Supports `.json`, `.md`, `.yaml`, `.yml`, and `.toml` (case-insensitive). `.filebase/` is permanently excluded; `.git` and `node_modules` are skipped unless targeted by `include`; symbolic links are never followed.
+- **Dotted paths**: Segments are separated by `.` (e.g. `meta.author.name`). `set` and `add` create missing intermediate objects automatically (for literal `.` / `\` escaping and `path_conflict`, see [`references/exec-reference.md`](references/exec-reference.md)).
+- **`where` expressions**:
+  - **Identifier restriction**: `where` field paths only match `[A-Za-z_][A-Za-z0-9_.\\]*`. Keys with `-`, `/`, non-ASCII characters, or a leading digit fail with `invalid_where` (even though they work in `select` and `ops`); query without `where` using `select` and filter client-side.
+  - **Case-sensitive operators**: Boolean combinators MUST be **UPPERCASE** (`OR`, `AND`, `NOT`, precedence `NOT` > `AND` > `OR`, with `(...)`); word predicates MUST be **lowercase** (`exists`, `not exists`, `contains`, `in`, plus `=`, `!=`, `>`, `>=`, `<`, `<=`).
+  - **Strict typing (no implicit coercion)**: Missing fields evaluate to `false` for all binary comparisons. `=` and `!=` require identical value kind (`"1" = 1` and `"1" != 1` are both `false`; when `field` is missing or a different kind, `field != 'x'` is `false`, whereas `NOT field = 'x'` is `true`).
+- **`ops` operations** (evaluated sequentially per matched document):
+  - `{"op":"set","path":"<p>","value":<any>}` — creates missing intermediate objects; overwrites existing.
+  - `{"op":"add","path":"<p>","value":<any>}` — sets `<p>` only if it does not currently exist; otherwise no-op.
+  - `{"op":"unset","path":"<p>"}` — removes `<p>` if it exists; otherwise no-op.
+  - `{"op":"rename","from":"<p1>","to":"<p2>","overwrite":false}` — fails with `rename_conflict` if `to` exists and `overwrite` is `false` or omitted.
+  - Writing `null` into a `.toml` file fails with `unsupported_null`. No-op files are counted in `unchanged` and never written to disk.
+
+## Output Contract
+
+- Every invocation (except `help` / `--help`) emits one compact JSON line on `stdout` (`"status": "ok"` exit `0`, or `"status": "failed"` exit `1`) and leaves `stderr` silent (`filebase --version` emits `{"status":"ok","version":"..."}`). Always inspect `status` and `errors[].code`.
+- Under `"strict": false`, if any single file fails during `query` or `update`, both the command `status` and top-level `status` become `"failed"` (exit `1`) while still returning `records`/`total` or `matched`/`modified` for valid files, with per-file `errors[].at` set to each failing file's `_path`.
 
 ## References
 
-Read these files only when needed:
-- [`references/exec-protocol.md`](references/exec-protocol.md) — Complete `exec` request/response schema, `where` grammar & type matrix, dotted-path escaping (`\.`, `\\`), `ops` edge cases, and all error codes.
-- [`references/config-and-formats.md`](references/config-and-formats.md) — `config` CLI subcommands, `.filebase/config.json` schema & precedence, discovery rules, and per-format codec behavior.
+Read these only when needed:
+- [`references/exec-reference.md`](references/exec-reference.md) — Full `exec` response schemas, all error codes, dotted-path escaping (`\\.` / `\\\\`), `where`/`ops`/`sort` edge cases, `strict` staging/failure semantics, and bootstrap cache/environment overrides.
+- [`references/formats-and-discovery.md`](references/formats-and-discovery.md) — File discovery/glob rules and per-format (JSON, Markdown, YAML, TOML) decode/encode write-back behavior.
+- [`references/config.md`](references/config.md) — `filebase config` subcommands, `.filebase/config.json` allowed/forbidden keys, path resolution, and merge precedence.
