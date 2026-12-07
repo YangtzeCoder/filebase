@@ -44,10 +44,10 @@
 
 | Code | Meaning |
 | :--- | :--- |
-| `invalid_arg` | Invalid CLI arguments, flags, missing required fields, invalid field type (including non-string `ops` entries, located at `"commands[i].ops[j]"`), or missing/inaccessible `root` (`at`: `"commands[i].root"`) |
+| `invalid_arg` | Invalid CLI arguments, flags, missing required fields, invalid field type (including non-string `ops` entries, located at `"commands[i].ops[j]"`), or missing, inaccessible, symbolic-link, or non-regular/non-directory `root` (`at`: `"commands[i].root"`) |
 | `invalid_workdir` | `--workdir` / `-C` missing, unreadable, or not a directory |
 | `invalid_json` | Request payload is not valid strict JSON |
-| `forbidden_field` | Disallowed key in top-level request, `global`, command, or `ops` item |
+| `forbidden_field` | Disallowed key in top-level request, `global`, or command |
 | `unsupported_version` | Request `version` is not `1` |
 | `invalid_command` | Command `cmd` is neither `"query"` nor `"update"` |
 | `invalid_config` | Config file missing (when explicit), invalid JSON, or violates config schema |
@@ -60,7 +60,7 @@
 | `parse_error` | Target file failed to decode in its format |
 | `non_object_root` | Target file top-level value is not an object (in `strict: true` mode) |
 | `unsupported_null` | Attempting to write `null` into a TOML file |
-| `rename_conflict` | `rename` target already exists with `overwrite: false` |
+| `rename_conflict` | `rename` target already exists and `with overwrite` is omitted |
 | `path_conflict` | Traversing through a non-object segment during `update` |
 | `file_error` | Other per-file update preparation failure |
 | `bootstrap_failed` | Wrapper script failed before invoking `filebase` (download, checksum, OS/arch) |
@@ -70,11 +70,11 @@
 - Escape literal dots or backslashes in key names using `\.` and `\\`. Inside JSON requests, backslashes must be JSON-escaped as `\\.` and `\\\\` (for example `"annotations.example\\.com/tag"`).
 - In `query` `select`, dotted paths emit flat top-level keys matching the requested path string (preserving escape backslashes, e.g. `"example\\.com/tag"`), not nested objects.
 - Other `\x` escapes and empty segments (`a..b`, `.a`, `a.`) are invalid.
-- During `set`, `add`, or `update`, if an intermediate segment is already a non-object (e.g. string, array, number, bool, null), the operation fails for that file with `path_conflict`.
+- During `set`, `add`, or `rename`, if an intermediate segment is already a non-object (e.g. string, array, number, bool, null), the operation fails for that file with `path_conflict`.
 
 ## `ops` DSL
 
-`update.ops` is a required array of strings. Each string contains one operation on one line, and operations run in array order:
+`update.ops` is a required array of strings (an empty array `[]` is allowed as a no-op). Each string contains one operation on one line (embedded `\r` or `\n` fails with `invalid_ops`), and operations run in array order:
 
 ```json
 {
@@ -87,11 +87,11 @@
 }
 ```
 
-The four actions are `set <path> = <value>`, `add <path> = <value>`, `unset <path>`, and `rename <source> to <target>`. `with overwrite` is the only supported option and is valid only for `rename`; options are case-sensitive, cannot repeat, and do not accept a value. `rename` rejects ancestor/descendant source and target paths. By default it fails with `rename_conflict` if the destination exists, including when its value is `null`.
+The four actions are `set <path> = <value>`, `add <path> = <value>`, `unset <path>`, and `rename <source> to <target>`. Action keywords (`set`, `add`, `unset`, `rename`, `to`, `with`) and `overwrite` are lowercase, case-sensitive, and require horizontal whitespace (space or tab) separation from adjacent paths, values, or options (e.g., `set 'a' = 1`, not `set'a' = 1`). `with overwrite` is the only supported option and is valid only for `rename`; options cannot repeat and do not accept a value. `rename` rejects ancestor/descendant source and target paths. By default it fails with `rename_conflict` if the destination exists, including when its value is `null`.
 
-Values use JSON decimal-number syntax (the original precision is preserved), lowercase `true`/`false`/`null`, single- or double-quoted strings, nested arrays, and ordered objects with quoted string keys and `:` separators. Trailing commas and duplicate decoded object keys are invalid. Strings support `\\`, `\'`, `\"`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX`; unpaired Unicode surrogates are rejected.
+Values use strict JSON decimal-number syntax (no leading zeros such as `01`; original precision is preserved), lowercase `true`/`false`/`null`, single- or double-quoted strings, nested arrays, and ordered objects with single- or double-quoted string keys and `:` separators. Trailing commas, duplicate decoded object keys, and unquoted bareword values (other than `true`, `false`, and `null`) are invalid. Strings support `\\`, `\'`, `\"`, `\/`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\uXXXX`; unescaped control characters (`< 0x20`) and unpaired Unicode surrogates are rejected.
 
-Bare paths accept Unicode letters, combining marks, numbers, `_`, `.`, `-`, and `\\`. Quote a whole path to include spaces or punctuation; quoted paths are decoded before dotted-path parsing. Action keywords such as `to` and `with` may be field names in path positions. An invalid `ops` array type or non-string item returns `invalid_arg`; empty strings and DSL errors return `invalid_ops` with a 1-based Unicode character column. Reserved metadata paths return `reserved_field`. All commands are prevalidated before any file is written, including when a later command contains invalid DSL.
+Bare paths accept Unicode letters, combining marks, numbers, `_`, `.`, `-`, and `\` (written as `\\` inside JSON strings). Quote a whole path to include spaces or punctuation, or when the path starts with an ASCII digit (`0`–`9`) or `-` followed by an ASCII digit (e.g., `'01'`, `'1.name'`). Quoted paths are decoded as string literals before dotted-path parsing, so a literal dot inside a quoted path needs `\\.` in the DSL string (e.g., `'meta.example\\.com'`, or `"set 'meta.example\\\\.com' = 1"` in JSON). Action keywords such as `to` and `with` may be field names in path positions. Non-array `ops` returns `invalid_arg` at `commands[i].ops`; non-string items return `invalid_arg` at `commands[i].ops[j]`; empty strings and DSL syntax, value, or option errors return `invalid_ops` at `commands[i].ops[j]` with a 1-based Unicode character column. Reserved metadata paths return `reserved_field` at `commands[i].ops[j].path` (or `.from`/`.to` for `rename`). All commands are prevalidated before any file is written, including when a later command contains invalid DSL.
 
 ## Advanced Evaluation & Execution Semantics
 
@@ -119,10 +119,11 @@ Bare paths accept Unicode letters, combining marks, numbers, `_`, `.`, `-`, and 
 
 ### `ops` Edge Cases
 
-- `set`: If `<p>` already equals `<value>`, records no change.
+- `set`: If `<path>` already equals `<value>`, records no change.
+- `add`: No-op if `<path>` already exists, including when its value is `null`.
 - `rename`:
-  - No-op if `from` and `to` resolve to the same path or `from` does not exist.
-  - Rejects nested overlapping paths (`from` is ancestor of `to` or vice versa) during validation (`invalid_ops`).
+  - No-op if `<source>` and `<target>` resolve to the same path or `<source>` does not exist.
+  - Rejects nested overlapping paths (`<source>` is ancestor of `<target>` or vice versa) during validation (`invalid_ops`).
   - Same-parent renames preserve key position; cross-object moves append at destination.
 
 ### `update` Staging & Strict Failure Semantics

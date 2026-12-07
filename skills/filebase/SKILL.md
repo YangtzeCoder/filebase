@@ -182,10 +182,10 @@ Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version
   - **Strict typing (no implicit coercion)**: Missing fields evaluate to `false` for all binary comparisons. `=` and `!=` require identical value kind (`"1" = 1` and `"1" != 1` are both `false`; when `field` is missing or a different kind, `field != 'x'` is `false`, whereas `NOT field = 'x'` is `true`).
 - **`ops` operations** (evaluated sequentially per matched document):
   - `"set <path> = <value>"` — creates missing intermediate objects; overwrites existing.
-  - `"add <path> = <value>"` — sets `<path>` only if it does not currently exist (including when its value is `null`); otherwise no-op.
+  - `"add <path> = <value>"` — sets `<path>` only if it does not currently exist; otherwise no-op (an existing key with value `null` is left unchanged).
   - `"unset <path>"` — removes `<path>` if it exists; otherwise no-op.
-  - `"rename <source> to <target> [with overwrite]"` — fails with `rename_conflict` if the target exists and `with overwrite` is omitted.
-  - Values are JSON-like literals, including strings, exact decimal numbers, booleans, `null`, nested arrays, and ordered objects. Quote paths containing spaces or punctuation; escape literal dots/backslashes per the reference. Invalid operations report `invalid_ops` with a 1-based Unicode column.
+  - `"rename <source> to <target> [with overwrite]"` — fails with `rename_conflict` if the target exists (including `null`) and `with overwrite` is omitted.
+  - Each entry is a single-line DSL string with lowercase, space-separated keywords. Values are JSON-like literals (single/double-quoted strings, exact decimal numbers, `true`/`false`/`null`, nested arrays, and ordered objects). Quote paths containing spaces or punctuation; escape literal dots/backslashes per [`references/exec-reference.md`](references/exec-reference.md). Invalid operations report `invalid_ops` with a 1-based Unicode column.
   - Quote paths that start with an ASCII digit (`0`–`9`) or a minus sign followed by an ASCII digit. For example, use `"set '01' = 2"` or `"set '1.name' = 2"` in `ops`.
   - Writing `null` into a `.toml` file fails with `unsupported_null`. No-op files are counted in `unchanged` and never written to disk.
 
