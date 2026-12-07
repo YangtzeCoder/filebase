@@ -1,50 +1,50 @@
 ---
 name: filebase
-description: Query, count, and safely update individual or batches of structured text files (JSON, Markdown Front Matter, YAML, and TOML) via the filebase CLI. Use when filtering, sorting, paginating, projecting, or mutating fields in structured files while preserving Markdown bodies, previewing with dry_run, and writing atomically. Not for general source-code editing or plain text without Front Matter.
+description: 通过 filebase CLI 对单个或批量结构化文本文件（JSON、Markdown Front Matter、YAML 与 TOML）执行查询、计数及安全更新。适用于在结构化文件中筛选、排序、分页、字段投影或修改字段，同时完整保留 Markdown 正文、支持 dry_run 预览与原子写入；不适用于通用源码编辑或不含 Front Matter 的纯文本。
 metadata:
   version: "0.2.1"
 ---
 
 # filebase
 
-`filebase` treats JSON (`.json`), Markdown Front Matter (`.md`), YAML (`.yaml`, `.yml`), and TOML (`.toml`) files in a directory tree as structured records for querying and atomic updates to either one file or a batch of files.
+`filebase` 将目录树中的 JSON（`.json`）、Markdown Front Matter（`.md`）、YAML（`.yaml`、`.yml`）和 TOML（`.toml`）文件视为逻辑记录，用于对单个或批量文件执行查询与原子更新。
 
-## Invocation
+## 调用方式
 
-Always resolve `<skill-dir>` as the directory containing this `SKILL.md` file (do not hardcode an installation path). Use a two-step flow on all platforms: bootstrap the cached binary path once, then invoke `<bin>` directly.
+始终将 `<skill-dir>` 解析为包含本 `SKILL.md` 文件的目录（切勿硬编码安装路径）。在所有平台上均采用两步流程：先运行一次引导脚本获取缓存的二进制路径，再直接调用 `<bin>`。
 
-1. **Bootstrap once per session** (automatically downloads and SHA-256 verifies the version-pinned binary if not cached, returning `{"status":"ok","version":"...","bin":"..."}`):
-   - **macOS / Linux / Windows (Git Bash / MSYS2)**:
+1. **每个会话引导一次**（若本地尚未缓存，将自动下载与当前版本绑定的二进制文件并进行 SHA-256 校验，返回 `{"status":"ok","version":"...","bin":"..."}`）：
+   - **macOS / Linux / Windows (Git Bash / MSYS2)**：
      ```sh
      "<skill-dir>/scripts/ensure.sh"
      ```
-   - **Windows (PowerShell)**:
+   - **Windows (PowerShell)**：
      ```powershell
      powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\ensure.ps1"
      ```
 
-2. **Invoke `<bin>` directly** via `filebase [-C|--workdir <dir>] exec <json|->` (prefer `exec -` on `stdin`; `-C <dir>` / `--workdir <dir>` is optional and defaults to `.`, the current working directory; to target another directory without relying on `cd`, pass `-C <dir>` or set `"root"` in the request):
-   - **macOS / Linux / Windows (Git Bash / MSYS2)**:
+2. **直接调用 `<bin>`**：通过 `filebase [-C|--workdir <dir>] exec <json|->` 执行（优先通过 `stdin` 传入 `exec -`；`-C <dir>` / `--workdir <dir>` 为可选项，默认为当前工作目录 `.`；如需指定其他目录而不依赖 `cd`，可传入 `-C <dir>` 或在请求中设置 `"root"`）：
+   - **macOS / Linux / Windows (Git Bash / MSYS2)**：
      ```sh
      "<bin>" exec - <<'EOF'
      {"version":1,"commands":[{"cmd":"query","count":true}]}
      EOF
      ```
-     Or target another directory explicitly with `-C` / `--workdir`: `"<bin>" -C "<target-dir>" exec - <<'EOF'`.
-   - **Windows (PowerShell)** (prefix UTF-8 encoding so PowerShell 5.1 does not mangle non-ASCII `stdin`/`stdout`):
+     也可通过 `-C` / `--workdir` 显式指定目标目录：`"<bin>" -C "<target-dir>" exec - <<'EOF'`。
+   - **Windows (PowerShell)**（前置 UTF-8 编码设置，避免 PowerShell 5.1 破坏 `stdin`/`stdout` 中的非 ASCII 字符）：
      ```powershell
      [Console]::OutputEncoding=$OutputEncoding=[Text.Encoding]::UTF8
      @'
      {"version":1,"commands":[{"cmd":"query","count":true}]}
      '@ | & "<bin>" exec -
      ```
-     Or target another directory explicitly with `-C` / `--workdir`: `@' ... '@ | & "<bin>" -C "<target-dir>" exec -`.
+     也可通过 `-C` / `--workdir` 显式指定目标目录：`@' ... '@ | & "<bin>" -C "<target-dir>" exec -`。
 
-`exec` validates the entire request and config before touching any target file — any pre-validation error aborts with zero disk writes. Always prefer `exec -` via `stdin` over inline JSON arguments (especially on Windows PowerShell, where inline JSON arguments strip `"`).
+`exec` 会在读写任何目标文件之前对整个请求和配置进行全量预校验——任意预校验错误都会立即中止且零落盘。始终优先通过 `stdin` 使用 `exec -`，避免使用行内 JSON 参数（尤其是在 Windows PowerShell 中，行内 JSON 参数会剥离 `"`）。
 
-## Quick-Start Recipes
+## 快速上手示例
 
-### 1. Query with filter, projection, sorting, and pagination
+### 1. 筛选、字段投影、排序与分页查询
 
 ```json
 {
@@ -63,7 +63,7 @@ Always resolve `<skill-dir>` as the directory containing this `SKILL.md` file (d
 }
 ```
 
-### 2. Count matching records only
+### 2. 仅统计匹配记录数
 
 ```json
 {
@@ -78,9 +78,9 @@ Always resolve `<skill-dir>` as the directory containing this `SKILL.md` file (d
 }
 ```
 
-### 3. Preview an update (`dry_run`)
+### 3. 预览更新（`dry_run`）
 
-Use `dry_run` to inspect matched files and field diffs without writing to disk:
+使用 `dry_run` 可在不写入磁盘的情况下查看匹配文件与字段变更详情：
 
 ```json
 {
@@ -99,11 +99,11 @@ Use `dry_run` to inspect matched files and field diffs without writing to disk:
 }
 ```
 
-If you preview before applying, check the preview status, `matched`, and `modified`. Treat an omitted `changes` in a successful preview as an empty change list. To apply, re-run without `"dry_run": true`. Add `"verbose": true` to include any `changes` in the write response.
+若在应用更新前先执行预览，请检查预览结果中的 `status`、`matched` 与 `modified`。在成功的预览响应中，若省略了 `changes`，应视为空变更列表。确认无误后，去掉 `"dry_run": true` 重新执行即可正式写入；如需在写入响应中包含 `changes`，请添加 `"verbose": true`。
 
-### 4. Update one file
+### 4. 更新单个文件
 
-Set `root` to a supported file path to update only that file. A single-file update does not require `where` or `"all": true`:
+将 `root` 设为受支持的文件路径即可仅更新该文件。单文件更新无需提供 `where` 或 `"all": true`：
 
 ```json
 {
@@ -120,9 +120,9 @@ Set `root` to a supported file path to update only that file. A single-file upda
 }
 ```
 
-### 5. Multi-command request
+### 5. 多命令顺序请求
 
-`commands` executes sequentially in order. A `query` failure under `"strict": true`, a discovery `io_error`, or a `strict: true` `update` failure stops execution and marks remaining commands `"status": "skipped"`.
+`commands` 按数组顺序依次执行。在 `"strict": true` 模式下，若 `query` 失败、`update` 失败，或发生目录发现 `io_error`，执行会立即中止，其余未执行的命令将标记为 `"status": "skipped"`。
 
 ```json
 {
@@ -135,68 +135,68 @@ Set `root` to a supported file path to update only that file. A single-file upda
 }
 ```
 
-## Safety Rules
+## 安全规则
 
-- **Choose when to preview**: Use `dry_run` when the user asks to see changes before applying them or when a preview would help verify the scope or impact of an update, such as a broad batch or an uncertain filter. Apply clear, low-risk updates directly when a preview adds little value.
-- **Never guess `"all": true`**: Directory-level `update` without `where` is rejected (`missing_filter`). Only pass `"all": true` when the user explicitly intends to modify every matching file in the directory.
-- **Write-back behavior**: Unchanged files are never rewritten. In `.md` files, the Markdown body is preserved byte-for-byte. When a file actually changes, rewritten JSON, YAML, TOML, and Front Matter drop comments and custom spacing/formatting.
+- **按需选择是否预览**：当用户明确要求先看变更再应用，或预览有助于核实更新范围与影响（例如大范围批量修改或筛选条件不确定）时，先使用 `dry_run`；对于范围明确且低风险的更新，若预览价值不大可直接执行。
+- **绝不擅自猜测 `"all": true`**：目录级 `update` 若未指定 `where` 将被拒绝（`missing_filter`）。仅当用户明确意图修改目录内所有匹配文件时，才可传入 `"all": true`。
+- **写回行为**：未发生逻辑变更的文件绝不会重写磁盘。对于 `.md` 文件，Markdown 正文会逐字节完整保留；当文件确实发生变更时，重写后的 JSON、YAML、TOML 及 Front Matter 区块会移除注释及手工排版空行/缩进。
 
-## `exec` Request Schema
+## `exec` 请求结构
 
-Top-level request: `{"version": 1, "global": {}, "commands": [ ... ]}` (`version` is required and must be `1`; `global` is optional; `commands` is a required non-empty array; unknown top-level keys fail with `forbidden_field`).
+顶层请求格式：`{"version": 1, "global": {}, "commands": [ ... ]}`（`version` 必填且必须为 `1`；`global` 可选；`commands` 为必填的非空数组；出现未知顶层键将返回 `forbidden_field` 错误）。
 
-| Field | Type | Scope | Notes |
+| 字段 | 类型 | 作用域 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `cmd` | `"query"` \| `"update"` | `query`, `update` (required) | Command type |
-| `root` | non-empty string | `global`, `query`, `update` | Target directory or single file (resolved relative to `--workdir`, default `.`) |
-| `format` | `"all"` \| `"json"` \| `"md"` \| `"yaml"` \| `"toml"` | `global`, `query`, `update` | Default `"all"`; `"md"` matches `_format: "md-frontmatter"` |
-| `include` | `string[]` | `global`, `query`, `update` | Doublestar globs matched against POSIX `_path` |
-| `exclude` | `string[]` | `global`, `query`, `update` | Doublestar globs matched against POSIX `_path` |
-| `max_depth` | integer `>= 1` | `global`, `query`, `update` | Directory traversal depth (`1` = direct children only) |
-| `strict` | boolean | `global`, `query`, `update` | Abort on first file error (default `false`) |
-| `config` | non-empty string | `global`, `query`, `update` | Explicit path to config JSON file |
-| `no_config` | boolean | `global`, `query`, `update` | Disable reading `.filebase/config.json` |
-| `verbose` | boolean | `global`, `query`, `update` | Include `changes` on real `update` writes (accepted by `query`, no effect) |
-| `where` | string \| `string[]` | `query`, `update` | Array elements `AND`-joined; required for dir `update` unless `"all": true` (optional for single-file `root`) |
-| `select` | `string[]` | `query`, `global.query` | Missing → `null`; dotted paths emit flat keys (`{"meta.x": ...}`); omitted returns doc fields + `_path` + `_format` |
-| `sort` | `string[]` | `query`, `global.query` | `-` desc / `+` or bare asc; missing/`null` last; default & tiebreaker `_path` asc |
-| `limit` | integer `>= 0` | `query`, `global.query` | Max records returned after `offset` |
-| `offset` | integer `>= 0` | `query` only | Records skipped before `limit` |
-| `count` | boolean | `query` only | If `true`, omits `records` and `returned` and returns only `total` |
-| `ops` | `string[]` | `update` only (required) | Ordered mutation DSL operations (`set`, `add`, `unset`, `rename`); see [`references/exec-reference.md`](references/exec-reference.md) |
-| `all` | boolean | `update` only | Must be `true` to update a directory without `where` |
-| `dry_run` | boolean | `update`, `global` | Preview `update` without writing. Emits `changes` for proposed modifications even when `verbose` is `false`. Omits `changes` when `modified` is `0`. |
+| `cmd` | `"query"` \| `"update"` | `query`, `update`（必填） | 命令类型 |
+| `root` | 非空字符串 | `global`, `query`, `update` | 目标目录或单个文件（相对于 `--workdir` 解析，默认为 `.`） |
+| `format` | `"all"` \| `"json"` \| `"md"` \| `"yaml"` \| `"toml"` | `global`, `query`, `update` | 默认为 `"all"`；`"md"` 匹配 `_format: "md-frontmatter"` |
+| `include` | `string[]` | `global`, `query`, `update` | 针对 POSIX `_path` 匹配的 doublestar glob 规则 |
+| `exclude` | `string[]` | `global`, `query`, `update` | 针对 POSIX `_path` 匹配的 doublestar glob 规则 |
+| `max_depth` | 整数 `>= 1` | `global`, `query`, `update` | 目录遍历深度（`1` 表示仅限直接子文件） |
+| `strict` | 布尔值 | `global`, `query`, `update` | 遇到首个文件错误即中止（默认为 `false`） |
+| `config` | 非空字符串 | `global`, `query`, `update` | 显式指定的配置文件 JSON 路径 |
+| `no_config` | 布尔值 | `global`, `query`, `update` | 禁用读取 `.filebase/config.json` |
+| `verbose` | 布尔值 | `global`, `query`, `update` | 在实际 `update` 写入响应中包含 `changes`（`query` 可接受但无效果） |
+| `where` | 字符串 \| `string[]` | `query`, `update` | 数组元素之间以 `AND` 连接；目录级 `update` 除非设置 `"all": true` 否则必填（单文件 `root` 可选） |
+| `select` | `string[]` | `query`, `global.query` | 缺失字段输出 `null`；点分路径扁平输出（如 `{"meta.x": ...}`）；省略时返回文档字段 + `_path` + `_format` |
+| `sort` | `string[]` | `query`, `global.query` | `-` 降序 / `+` 或无前缀升序；缺失或 `null` 排在最后；默认及并列兜底排序为 `_path` 升序 |
+| `limit` | 整数 `>= 0` | `query`, `global.query` | `offset` 之后最多返回的记录数 |
+| `offset` | 整数 `>= 0` | 仅 `query` | 在应用 `limit` 前跳过的记录数 |
+| `count` | 布尔值 | 仅 `query` | 若为 `true`，省略 `records` 与 `returned`，仅返回 `total` |
+| `ops` | `string[]` | 仅 `update`（必填） | 有序变更 DSL 操作列表（`set`、`add`、`unset`、`rename`）；详见 [`references/exec-reference.md`](references/exec-reference.md) |
+| `all` | 布尔值 | 仅 `update` | 不使用 `where` 更新目录时必须显式设为 `true` |
+| `dry_run` | 布尔值 | `update`, `global` | 预览 `update` 而不落盘。即使 `verbose` 为 `false`，也会为拟修改的文件输出 `changes`；当 `modified` 为 `0` 时省略 `changes`。 |
 
-- Unknown or out-of-scope fields are rejected (`forbidden_field`).
-- In `global`, `select`, `sort`, and `limit` must be nested under `global.query` (e.g. `{"global":{"query":{"limit":20}}}`).
-- Merge precedence (highest to lowest): command > `global` > `.filebase/config.json` > built-in defaults (array fields replace rather than concatenate).
+- 未知字段或超出作用域的字段会被拒绝（`forbidden_field`）。
+- 在 `global` 中，`select`、`sort` 与 `limit` 必须嵌套在 `global.query` 下（例如 `{"global":{"query":{"limit":20}}}`）。
+- 合并优先级（从高到低）：命令级字段 > `global` > `.filebase/config.json` > 内置默认值（数组字段采用整体覆盖而非追加合并）。
 
-## Core Syntax & Rules
+## 核心语法与规则
 
-- **Built-in read-only metadata**: `_path` (POSIX relative path), `_dir`, `_name`, `_format` (`"json"`, `"md-frontmatter"`, `"yaml"`, `"toml"`). Discovery `format` filter uses `"md"` (not `"md-frontmatter"`). Omitting `select` returns document fields plus `_path` and `_format` (without `_dir` and `_name`). All four are read-only and cannot be targeted by `ops` (`reserved_field`).
-- **File discovery**: Supports `.json`, `.md`, `.yaml`, `.yml`, and `.toml` (case-insensitive). Scans skip symbolic links, permanently exclude `.filebase/`, and skip `.git` and `node_modules` unless targeted by `include`. Pass a regular file or directory as `root` and verify the resolved target if the path goes through a linked parent directory.
-- **Dotted paths**: Segments are separated by `.` (e.g. `meta.author.name`). `set` and `add` create missing intermediate objects automatically (for literal `.` / `\` escaping and `path_conflict`, see [`references/exec-reference.md`](references/exec-reference.md)).
-- **`where` expressions**:
-  - **Identifier restriction**: `where` field paths only match `[A-Za-z_][A-Za-z0-9_.\\]*`. Keys with `-`, `/`, non-ASCII characters, or a leading digit fail with `invalid_where` (even though they work in `select` and `ops`); query without `where` using `select` and filter client-side.
-  - **Case-sensitive operators**: Boolean combinators MUST be **UPPERCASE** (`OR`, `AND`, `NOT`, precedence `NOT` > `AND` > `OR`, with `(...)`); word predicates MUST be **lowercase** (`exists`, `not exists`, `contains`, `in`, plus `=`, `!=`, `>`, `>=`, `<`, `<=`).
-  - **Strict typing (no implicit coercion)**: Missing fields evaluate to `false` for all binary comparisons. `=` and `!=` require identical value kind (`"1" = 1` and `"1" != 1` are both `false`; when `field` is missing or a different kind, `field != 'x'` is `false`, whereas `NOT field = 'x'` is `true`).
-- **`ops` operations** (evaluated sequentially per matched document):
-  - `"set <path> = <value>"` — creates missing intermediate objects; overwrites existing.
-  - `"add <path> = <value>"` — sets `<path>` only if it does not currently exist; otherwise no-op (an existing key with value `null` is left unchanged).
-  - `"unset <path>"` — removes `<path>` if it exists; otherwise no-op.
-  - `"rename <source> to <target> [with overwrite]"` — fails with `rename_conflict` if the target exists (including `null`) and `with overwrite` is omitted.
-  - Each entry is a single-line DSL string with lowercase, space-separated keywords. Values are JSON-like literals (single/double-quoted strings, exact decimal numbers, `true`/`false`/`null`, nested arrays, and ordered objects). Quote paths containing spaces or punctuation; escape literal dots/backslashes per [`references/exec-reference.md`](references/exec-reference.md). Invalid operations report `invalid_ops` with a 1-based Unicode column.
-  - Quote paths that start with an ASCII digit (`0`–`9`) or a minus sign followed by an ASCII digit. For example, use `"set '01' = 2"` or `"set '1.name' = 2"` in `ops`.
-  - Writing `null` into a `.toml` file fails with `unsupported_null`. No-op files are counted in `unchanged` and never written to disk.
+- **内置只读元字段**：`_path`（POSIX 相对路径）、`_dir`、`_name`、`_format`（`"json"`、`"md-frontmatter"`、`"yaml"`、`"toml"`）。文件发现的 `format` 过滤条件使用 `"md"`（而非 `"md-frontmatter"`）。省略 `select` 时返回文档字段以及 `_path` 和 `_format`（不含 `_dir` 和 `_name`）。这四个字段均为只读，不能作为 `ops` 的修改目标（`reserved_field`）。
+- **文件发现**：支持 `.json`、`.md`、`.yaml`、`.yml` 和 `.toml`（不区分大小写）。扫描时跳过符号链接，永久排除 `.filebase/`，且除非被 `include` 显式匹配，否则跳过 `.git` 和 `node_modules`。可将普通文件或目录作为 `root` 传入；若路径经过作为符号链接的父目录，请核实解析后的实际目标路径。
+- **点分路径**：各层级以 `.` 分隔（例如 `meta.author.name`）。`set` 和 `add` 会自动创建缺失的中间对象（字面 `.` / `\` 的转义及 `path_conflict` 说明见 [`references/exec-reference.md`](references/exec-reference.md)）。
+- **`where` 表达式**：
+  - **标识符限制**：`where` 中的字段路径仅匹配 `[A-Za-z_][A-Za-z0-9_.\\]*`。包含 `-`、`/`、非 ASCII 字符或以数字开头的键名会导致 `invalid_where`（尽管这些键名在 `select` 和 `ops` 中可用）；此类情况可不带 `where` 仅用 `select` 查询并在调用端过滤。
+  - **区分大小写的操作符**：布尔组合词必须为**全大写**（`OR`、`AND`、`NOT`，优先级 `NOT` > `AND` > `OR`，支持 `(...)`）；词法谓词必须为**全小写**（`exists`、`not exists`、`contains`、`in`，以及 `=`、`!=`、`>`、`>=`、`<=`、`<`）。
+  - **严格类型语义（不做隐式类型强转）**：缺失字段在所有二元比较中均求值为 `false`。`=` 与 `!=` 要求左右两侧值类型完全一致（`"1" = 1` 与 `"1" != 1` 结果均为 `false`；当 `field` 缺失或类型不同时，`field != 'x'` 为 `false`，而 `NOT field = 'x'` 为 `true`）。
+- **`ops` 操作**（按数组顺序对每份匹配文档依次求值）：
+  - `"set <path> = <value>"` — 自动创建缺失的中间对象；若目标已存在则覆盖。
+  - `"add <path> = <value>"` — 仅当 `<path>` 当前不存在时写入；若已存在则为空操作（即使既有值为 `null` 也保持不变）。
+  - `"unset <path>"` — 若 `<path>` 存在则移除；否则为空操作。
+  - `"rename <source> to <target> [with overwrite]"` — 若目标已存在（包括其值为 `null`）且未指定 `with overwrite`，则返回 `rename_conflict` 错误。
+  - 每条操作均为单行 DSL 字符串，使用小写、空格分隔的关键字。值采用类 JSON 字面量（单引号或双引号字符串、精确十进制数字、`true`/`false`/`null`、嵌套数组以及有序对象）。路径包含空格或标点符号时须加引号；字面点号/反斜杠的转义规则见 [`references/exec-reference.md`](references/exec-reference.md)。无效操作会返回 `invalid_ops`，并附带从 1 开始计数的 Unicode 字符列号。
+  - 当路径以 ASCII 数字（`0`–`9`）或负号后接 ASCII 数字开头时，必须给路径加引号。例如在 `ops` 中应写为 `"set '01' = 2"` 或 `"set '1.name' = 2"`。
+  - 向 `.toml` 文件写入 `null` 会返回 `unsupported_null` 错误。未产生实际变更的文件计入 `unchanged`，绝不写入磁盘。
 
-## Output Contract
+## 输出契约
 
-- Every invocation (except `help` / `--help`) emits one compact JSON line on `stdout` (`"status": "ok"` exit `0`, or `"status": "failed"` exit `1`) and leaves `stderr` silent (`filebase --version` emits `{"status":"ok","version":"..."}`). Always inspect `status` and `errors[].code`.
-- Under `"strict": false`, if any single file fails during `query` or `update`, both the command `status` and top-level `status` become `"failed"` (exit `1`) while still returning `records`/`total` or `matched`/`modified` for valid files, with per-file `errors[].at` set to each failing file's `_path`.
+- 除 `help` / `--help` 外，每次调用均向 `stdout` 输出单行紧凑 JSON（`"status": "ok"` 对应退出码 `0`，`"status": "failed"` 对应退出码 `1`），且 `stderr` 保持静默（`filebase --version` 输出 `{"status":"ok","version":"..."}`）。务必检查 `status` 与 `errors[].code`。
+- 在 `"strict": false` 模式下，若 `query` 或 `update` 期间有任意单文件失败，该命令的 `status` 和顶层 `status` 都会变为 `"failed"`（退出码 `1`），同时仍会返回其余有效文件的 `records`/`total` 或 `matched`/`modified`，并在每条文件级错误的 `errors[].at` 中标注出错文件的 `_path`。
 
-## References
+## 参考文档
 
-Read these only when needed:
-- [`references/exec-reference.md`](references/exec-reference.md) — Full `exec` response schemas, all error codes, dotted-path escaping (`\\.` / `\\\\`), `where`/`ops`/`sort` edge cases, `strict` staging/failure semantics, and bootstrap cache/environment overrides.
-- [`references/formats-and-discovery.md`](references/formats-and-discovery.md) — File discovery/glob rules and per-format (JSON, Markdown, YAML, TOML) decode/encode write-back behavior.
-- [`references/config.md`](references/config.md) — `filebase config` subcommands, `.filebase/config.json` allowed/forbidden keys, path resolution, and merge precedence.
+仅在需要时查阅以下文档：
+- [`references/exec-reference.md`](references/exec-reference.md) — 完整 `exec` 响应结构、全部错误码、点分路径转义（`\\.` / `\\\\`）、`where`/`ops`/`sort` 边界情况、`strict` 暂存与失败语义，以及引导缓存与环境变量覆盖。
+- [`references/formats-and-discovery.md`](references/formats-and-discovery.md) — 文件发现与 glob 过滤规则，以及各格式（JSON、Markdown、YAML、TOML）的编解码与写回行为。
+- [`references/config.md`](references/config.md) — `filebase config` 子命令、`.filebase/config.json` 允许/禁止的键、路径解析与合并优先级。
