@@ -1,9 +1,9 @@
 ---
-name: filebase-init
-description: 当需要从零设计、初始化，或将存量目录整理迁移为纯文本结构化文档体系（如本地知识库、需求/任务记录、项目文档工作流）时使用。
+name: filebase-design
+description: 用于规划、整理、迁移和演进基于本地文本文件（Markdown、YAML、JSON、TOML）的目录结构、元数据规范与文档管理方案，涵盖从零搭建到后续结构调整。
 ---
 
-# filebase-init
+# filebase-design
 
 帮助用户分辨适合纳入纯文本结构化记录的范围，并设计人类易读、Agent 易维护、兼容 `filebase` 的记录体系。需要配置工具、验证扫描范围或执行日常查询与更新时，使用 `filebase` Skill。
 

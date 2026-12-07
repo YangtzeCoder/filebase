@@ -32,7 +32,7 @@ AI Agent 天生擅长阅读和编辑纯文本文件，而传统的数据库管�
 可通过 `npx skills` 一并安装本仓库提供的两个配套 Skill：
 
 - **`filebase`**：对已存在的结构化文本目录执行日常查询、统计与安全批量更新。
-- **`filebase-init`**：引导用户从零设计、初始化或无损迁移纯文本结构化文档体系（含目录结构、存储模式、命名编码、按状态分段的自动索引、按需沉淀的复用脚本/请求 JSON/新增条目 Skill，以及 `AGENTS.md` 接入）。
+- **`filebase-design`**：用于规划、整理、无损迁移并持续演进基于本地文本文件的目录结构、元数据规范与文档管理方案，涵盖结构设计与工作流配套建设。
 
 - **从 GitHub 安装**：
 
@@ -78,7 +78,7 @@ Skill 运行时会按版本缓存对应平台的 `filebase` 可执行文件，�
 如需了解 Skill 用法、底层 `exec` 协议或配置与格式细节，可查阅：
 
 - [filebase Skill 使用说明与完整协议参考](./skills/filebase/SKILL.md)
-- [filebase-init Skill 文档体系初始化引导](./skills/filebase-init/SKILL.md)
+- [filebase-design Skill 文档体系设计与整理引导](./skills/filebase-design/SKILL.md)
 
 ## 许可证
 
