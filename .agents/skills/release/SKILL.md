@@ -1,104 +1,78 @@
 ---
 name: release
-description: >-
-  Prepare and execute a filebase release (check git state, ask the user to
-  choose a SemVer version, run tests, update CHANGELOG.md release notes, sync
-  VERSION and SKILL.md metadata.version, create release commit and tag,
-  optionally push the tag, and push the branch after confirming all release
-  assets are published). Manual invocation only; never trigger automatically.
+description: 准备并执行 filebase 发版流程（发版前 Git 只读检查、选择并校验 SemVer 版本号、运行测试、更新 CHANGELOG.md、同步 VERSION 与 SKILL.md 元数据、提交并打 Tag，以及在确认 Release 资产就绪后推送 Tag 与分支）。仅限用户手动显式调用，严禁自动触发。
 disable-model-invocation: true
 metadata:
   internal: true
 ---
 
-# filebase 发版流程（仅手动触发）
+# filebase 发版流程
 
-> 本技能仅在用户手动显式指定或调用时执行；严禁在日常开发中自动触发。
+严格按顺序完成以下 5 步，每步必须通过前置校验或用户确认后才能进入下一步：
 
-## 交互原则（兼容任意 Agent）
+- [ ] 1. 发版前只读检查（工作区、版本与 Git 上下文）
+- [ ] 2. 确定并校验 SemVer 版本号
+- [ ] 3. 运行测试、更新 `CHANGELOG.md`、同步版本文件、提交并打 Tag
+- [ ] 4. 仅推送 Tag（此时**严禁**推送分支）
+- [ ] 5. 确认 7 个 Release 资产全部就绪后，推送分支
 
-- 凡涉及让用户选择或确认的步骤，优先使用当前环境的交互式提问/选择工具发起单选提问（无需绑定特定工具名）；若当前环境未提供交互式提问工具，则在对话中清晰列出编号候选项并等待用户回复确认。
-- 涉及版本号选择时，除给出标准 SemVer 候选项外，始终允许用户自定义输入合法的 SemVer 版本号（如 `0.2.0-rc.1`）。
+> **核心红线**：默认分支上的 `skills/filebase/VERSION` 必须始终指向**已正式发布二进制资产**的版本。因此必须先推 Tag 等 CI 产出全部资产，确认就绪后再推分支；全程严禁 `git push --force`、覆盖已有 Tag 或自动暂存/提交无关改动。
 
-## Step 1: 发版前只读检查
+## 1. 发版前只读检查
 
-在仓库根目录（`git rev-parse --show-toplevel`）依次执行只读检查：
+在仓库根目录（`git rev-parse --show-toplevel`）执行：
 
-1. **检查工作区状态**：运行 `git status --porcelain`。
-   - 若存在未提交的已跟踪文件改动（`git diff --quiet` 或 `git diff --cached --quiet` 返回非零），立即中止并提示用户先提交或暂存，不自动提交无关变更。
-   - 若仅存在未跟踪文件，向用户明确列出并确认是否继续（后续仅暂存版本文件，不会提交未跟踪文件）。
-2. **收集版本与 Git 上下文**：
-   - 读取 `skills/filebase/VERSION`（当前版本）以及 `skills/filebase/SKILL.md` frontmatter 中的 `metadata.version`（检查是否与 `VERSION` 一致）。
-   - 查看当前分支（`git branch --show-current`）、已有 Tag（`git tag --sort=-v:refname | head -n 5`）与已配置远程（`git remote -v`）。
-   - 查看待发布提交记录（存在历史 Tag 时运行 `git log <latest-tag>..HEAD --oneline`，尚无 Tag 时运行 `git log -n 10 --oneline`）。
+1. **检查工作区**：运行 `git status --porcelain`。
+   - 若 `git diff --quiet` 或 `git diff --cached --quiet` 返回非零：立即中止，提示用户先处理已跟踪文件的未提交改动。
+   - 若仅存在未跟踪文件：列出文件并向用户确认是否继续（后续仅暂存发版相关文件）。
+2. **收集上下文**：
+   - 读取 `skills/filebase/VERSION` 与 `skills/filebase/SKILL.md` 的 `metadata.version`（检查二者是否一致）。
+   - 获取 `git branch --show-current`、`git tag --sort=-v:refname | head -n 5`、`git remote -v`。
+   - 获取待发布提交：有历史 Tag 时运行 `git log <latest-tag>..HEAD --oneline`，无 Tag 时运行 `git log -n 10 --oneline`。
 
-## Step 2: 询问并校验发布版本号
+## 2. 确定并校验版本号
 
-1. 向用户输出简明发版上下文摘要：当前分支、当前 `VERSION`、最新 Tag（或“无”）、已配置远程列表以及待发布提交摘要。
-2. 基于基准版本生成 SemVer 候选项（基准版本优先取最新 `v*` Tag 去掉 `v`，若尚无 Tag 则取 `skills/filebase/VERSION`）：
-   - **首次发版（本地尚无 `v<current>` Tag）**：
-     1. `<current>`（推荐，首次发布当前版本）
-     2. `<patch>`（修订号 +1）
-     3. `<minor>`（次版本号 +1）
-     4. `<major>`（主版本号 +1）
-   - **常规发版（`v<current>` Tag 已存在）**：
-     1. `<patch>`（推荐，修订号 +1）
-     2. `<minor>`（次版本号 +1）
-     3. `<major>`（主版本号 +1）
-3. 通过交互式提问工具（或对话选项回退）让用户选择目标版本号或输入自定义 SemVer。
-4. 校验选定版本号：
-   - 去除可能误带的前导 `v`。
-   - 必须匹配与 CI 一致的 SemVer 正则：`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`。
-   - 确认本地不存在同名 Tag（`git rev-parse -q --verify refs/tags/v<VERSION>` 应失败）；若已存在，中止并重新让用户选择。
+1. 向用户输出简明摘要：当前分支、当前 `VERSION`、最新 Tag（或“无”）、已配置 remote 与待发布提交。
+2. 基准版本取最新 `v*` Tag（去掉 `v`），无 Tag 时取 `skills/filebase/VERSION`。按固定顺序列出候选项（**不要把推荐项调到第一位**），仅在唯一推荐项后标注 `（推荐：<原因>）`，并始终允许用户输入自定义 SemVer：
 
-## Step 3: 运行测试、编写 Release 说明、同步版本、提交与打标
+   | 场景 | 固定选项顺序 | 推荐规则 |
+   | --- | --- | --- |
+   | 首次发版（无 `v<current>` Tag） | 1. `<current>` 2. `<patch>` 3. `<minor>` 4. `<major>` | 默认推荐 `<current>` |
+   | 常规发版（已有 `v<current>` Tag） | 1. `<patch>` 2. `<minor>` 3. `<major>` | `0.x` 含新功能/破坏性变更推 `<minor>`；仅修复/文档推 `<patch>`；`1.0+` 破坏性变更推 `<major>` |
 
-1. **运行单元测试**：执行 `go test ./...`。任一测试失败即中止，不修改版本文件。
-2. **编写并确认 Release 说明（`CHANGELOG.md`）**：
-   - 基于 Step 1 收集的待发布提交记录（如 `git log <latest-tag>..HEAD --no-merges`，必要时结合关键变更文件摘要），为 `v<VERSION>` 起草简明、面向用户的 Release 说明（例如按 `### 新增` / `### 修复` / `### 变更` / `### 文档` 归类，仅保留非空分组）。
-   - 向用户展示草拟的 Release 说明，通过交互式提问工具（或对话选项回退）请用户确认或提出修改意见（允许跳过不写入 `CHANGELOG.md`，此时 CI 将回退为自动生成提交列表）。
-   - 若用户确认写入：更新仓库根目录 `CHANGELOG.md`（不存在则创建，顶部包含 `# Changelog`；保持 UTF-8 无 BOM、LF 换行），在最上方插入本版本区块，标题格式统一为 `## v<VERSION> (YYYY-MM-DD)`（GitHub 与 CNB 的 Release CI 会自动提取该区块作为对应平台的 Release 说明）。
-3. **同步版本文件**（保持 UTF-8 无 BOM、LF 换行）：
-   - 更新 `skills/filebase/VERSION` 为裸版本号 `<VERSION>`（无 `v` 前缀，末尾保留单个 LF）。
-   - 更新 `skills/filebase/SKILL.md` frontmatter 中 `metadata.version` 为 `"<VERSION>"`（仅修改该行，不改写其余内容）。
-4. **一致性复核**：
-   - 核对 `skills/filebase/VERSION` 与 `skills/filebase/SKILL.md` 的 `metadata.version` 均严格等于 `<VERSION>`。
-5. **提交与打 Tag**：
-   - 检查 `git diff -- skills/filebase/VERSION skills/filebase/SKILL.md CHANGELOG.md`（以及 `CHANGELOG.md` 是否为新增未跟踪文件）：
-     - 若有变更：仅执行 `git add` 上述变更文件（含 `CHANGELOG.md`，若本次写入了它）与 `git commit -m "chore(release): v<VERSION>"`。
-     - 若无变更（例如首次发版时版本文件已在 `HEAD` 中且未修改 `CHANGELOG.md`）：确认 `HEAD` 已包含版本文件后跳过 commit，不创建空提交。
+3. 校验选定版本：去除可能的前导 `v`，必须匹配 `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`，且 `git rev-parse -q --verify refs/tags/v<VERSION>` 必须失败（若本地 Tag 已存在则中止重选）。
+
+## 3. 测试、Release 说明、版本同步与打标
+
+1. **运行测试**：执行 `go test ./...`。任一失败即中止，不修改任何文件。
+2. **更新 `CHANGELOG.md`（可选）**：
+   - 基于 `git log <latest-tag>..HEAD --no-merges`（必要时结合关键文件变更）草拟面向用户的说明，按 `### 新增` / `### 修复` / `### 变更` / `### 文档` 归类（仅保留非空分组）。
+   - 请用户确认、修改或跳过（跳过时 CI 将自动生成提交列表）。
+   - 确认写入时：更新根目录 `CHANGELOG.md`（不存在则创建，首行为 `# Changelog`，UTF-8 无 BOM + LF），在最上方插入 `## v<VERSION> (YYYY-MM-DD)` 区块（GitHub 与 CNB CI 会自动提取该区块）。
+3. **同步并复核版本文件**（UTF-8 无 BOM + LF）：
+   - 将 `skills/filebase/VERSION` 写为 `<VERSION>`（无 `v` 前缀，末尾单个 LF）。
+   - 仅更新 `skills/filebase/SKILL.md` frontmatter 中的 `metadata.version` 为 `"<VERSION>"`。
+   - 复核两处版本值均严格等于 `<VERSION>`。
+4. **提交与打 Tag**：
+   - 检查 `git diff -- skills/filebase/VERSION skills/filebase/SKILL.md CHANGELOG.md` 及 `CHANGELOG.md` 是否为新增文件：
+     - 有变更：仅 `git add` 上述变更文件，执行 `git commit -m "chore(release): v<VERSION>"`。
+     - 无变更（如首次发版且未写 `CHANGELOG.md`）：确认 `HEAD` 已包含版本文件后跳过 commit。
    - 执行 `git tag v<VERSION>`。
 
-## Step 4: 确认并推送 Tag
+## 4. 推送 Tag（暂不推分支）
 
-1. **检查远程仓库**：
-   - 若当前仓库未配置任何 remote：直接汇报本地提交与 Tag 结果，输出标准推送顺序并结束：
-     1. `git push <remote> v<VERSION>`
-     2. 等待 CI Release 全部资产就绪
-     3. `git push <remote> <branch>`
-   - 若已配置一个或多个 remote：通过交互式提问工具（或对话选项回退）让用户确认是否立即推送 Tag `v<VERSION>`：
-     - 由于 CNB 与 GitHub 共用单分支历史与同一版本号 Tag，展示所有已配置的 remote（支持单选或同时推送至 CNB 和 GitHub），并提供“暂不推送（仅保留本地 commit 与 tag）”选项。
-2. **执行推送**：
-   - 若用户选择“暂不推送”：输出上述标准推送顺序并结束。
-   - 若用户确认推送：对用户选定的 remote 仅执行 `git push <remote> v<VERSION>`（严禁 `--force`，严禁覆盖已有远程 Tag，此时**不要**推送分支）。
+1. **无 remote**：输出标准后续顺序并结束：`1. git push <remote> v<VERSION>` → `2. 等待 CI Release 资产全部就绪` → `3. git push <remote> <branch>`。
+2. **有 remote**：CNB 与 GitHub 共用单分支历史与同一 Tag。询问用户立即推送 `v<VERSION>` 到哪些 remote（支持单选或多选），或选择“暂不推送”。
+   - 暂不推送：输出上述标准顺序并结束。
+   - 确认推送：对选定 remote 仅执行 `git push <remote> v<VERSION>`。
 
-## Step 5: 确认 Release 资产全部就绪并推送分支
+## 5. 核验资产并推送分支
 
-> 仅在 Step 4 已成功推送 Tag 后进入本步。
+> 仅在 Step 4 已推送 Tag 后执行。
 
-1. **确认资产就绪**：
-   - 目标版本需产出并正式发布全部 **7 个资产**（非 Draft 状态）：
-     - `filebase-v<VERSION>-darwin-arm64`
-     - `filebase-v<VERSION>-darwin-amd64`
-     - `filebase-v<VERSION>-linux-arm64`
-     - `filebase-v<VERSION>-linux-amd64`
-     - `filebase-v<VERSION>-windows-amd64.exe`
-     - `filebase-v<VERSION>-windows-arm64.exe`
-     - `checksums.txt`
-   - 若当前环境允许联网或具备对应平台 CLI（如 `gh` / `curl`），可协助检查已推送平台的 Release 状态及 `checksums.txt`（CNB：`https://cnb.cool/xiong/filebase/-/releases/download/v<VERSION>/checksums.txt`、GitHub：`https://github.com/YangtzeCoder/filebase/releases/download/v<VERSION>/checksums.txt`）是否可访问且包含全部 6 个二进制条目；若受环境限制无法自动校验，则提示用户到对应平台 Release 页面核对。
-2. **用户确认后推送分支**：
-   - 通过交互式提问工具（或对话选项回退）请用户明确确认：
-     1. 确认已推送平台的全部 7 个 Release 资产已发布就绪，立即将分支 `<branch>` 推送到对应 remote
-     2. 暂不推送分支（稍后手动执行 `git push <remote> <branch>`）
-   - 若用户确认推送：对 Step 4 已推送 Tag 的 remote 执行 `git push <remote> <branch>`（严禁 `--force`），然后汇总最终发版结果（版本号、Commit SHA、Tag、已推送的 remote 与分支）。
-   - 若用户选择暂不推送：输出待执行命令 `git push <remote> <branch>` 并结束。
+1. **核验全部 7 个 Release 资产（非 Draft）**：
+   - `filebase-v<VERSION>-darwin-arm64`、`filebase-v<VERSION>-darwin-amd64`、`filebase-v<VERSION>-linux-arm64`、`filebase-v<VERSION>-linux-amd64`、`filebase-v<VERSION>-windows-amd64.exe`、`filebase-v<VERSION>-windows-arm64.exe`、`checksums.txt`。
+   - 若环境支持联网或平台 CLI（`gh` / `curl`），检查已推送平台的 `checksums.txt`（CNB：`https://cnb.cool/xiong/filebase/-/releases/download/v<VERSION>/checksums.txt`；GitHub：`https://github.com/YangtzeCoder/filebase/releases/download/v<VERSION>/checksums.txt`）是否可访问且包含全部 6 个二进制条目；否则提示用户到 Release 页面核对。
+2. **确认后推送分支**：请用户明确确认全部 7 个资产已就绪并同意推送分支，或选择暂不推送。
+   - 确认推送：对 Step 4 已推送 Tag 的 remote 执行 `git push <remote> <branch>`，汇总版本号、Commit SHA、Tag、已推送 remote 与分支。
+   - 暂不推送：输出 `git push <remote> <branch>` 并结束。
