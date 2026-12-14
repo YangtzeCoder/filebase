@@ -2,7 +2,7 @@
 name: filebase
 description: 通过 filebase CLI 对单个或批量结构化文本文件（JSON、Markdown Front Matter、YAML 与 TOML）执行查询、计数及安全更新。适用于在结构化文件中筛选、排序、分页、字段投影或修改字段，同时完整保留 Markdown 正文、支持 dry_run 预览与原子写入；不适用于通用源码编辑或不含 Front Matter 的纯文本。
 metadata:
-  version: "0.2.1"
+  version: "0.3.0"
 ---
 
 # filebase
