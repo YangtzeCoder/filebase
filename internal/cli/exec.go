@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -24,8 +22,7 @@ import (
 
 type preparedCommand struct {
 	name         string
-	root         string
-	rootIsDir    bool
+	workdir      string
 	discovery    fs.DiscoverOptions
 	strict       bool
 	verbose      bool
@@ -200,7 +197,7 @@ func globalFieldError(at string, err error) errs.Error {
 
 func validateCommandFields(command model.OrderedObject, name, at string) []errs.Error {
 	allowed := map[string]bool{
-		"cmd": true, "root": true, "format": true, "include": true, "exclude": true,
+		"cmd": true, "format": true, "include": true, "exclude": true,
 		"max_depth": true, "strict": true, "config": true, "no_config": true, "verbose": true,
 	}
 	if name == "query" {
@@ -224,7 +221,7 @@ func validateCommandFields(command model.OrderedObject, name, at string) []errs.
 		switch entry.Key {
 		case "cmd":
 			continue
-		case "root", "config":
+		case "config":
 			if text, ok := entry.Value.StringValue(); !ok || text == "" {
 				err = fmt.Errorf("must be a non-empty string")
 			}
@@ -265,32 +262,6 @@ func validateCommandFields(command model.OrderedObject, name, at string) []errs.
 
 func prepareCommand(command, global model.OrderedObject, name, at, workdir string) (preparedCommand, []errs.Error) {
 	var failures []errs.Error
-	rootValue, rootIsSet := chooseValue(command, global, "root")
-	rootText := workdir
-	if rootIsSet {
-		rootText, _ = rootValue.StringValue()
-	}
-	rootText = fs.NormalizePath(rootText)
-	if !filepath.IsAbs(rootText) {
-		rootText = filepath.Join(workdir, rootText)
-	}
-	root, err := filepath.Abs(filepath.Clean(rootText))
-	if err != nil {
-		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", fmt.Sprintf("cannot resolve root: %v", err)))
-		return preparedCommand{}, failures
-	}
-	rootInfo, err := os.Lstat(root)
-	if err != nil {
-		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", fmt.Sprintf("root %q cannot be accessed: %v", rootText, err)))
-		return preparedCommand{}, failures
-	}
-	if rootInfo.Mode()&os.ModeSymlink != 0 {
-		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", "root must not be a symbolic link"))
-		return preparedCommand{}, failures
-	}
-	if !rootInfo.IsDir() && !rootInfo.Mode().IsRegular() {
-		failures = append(failures, errs.New(errs.CodeInvalidArg, at+".root", "root must be a directory or regular file"))
-	}
 
 	explicitConfig, hasExplicitConfig := chooseValue(command, global, "config")
 	explicitConfigPath := ""
@@ -303,9 +274,8 @@ func prepareCommand(command, global model.OrderedObject, name, at, workdir strin
 		noConfig, _ = noConfigValue.BoolValue()
 	}
 	configValues := model.NewOrderedObject()
-	configPath := ""
 	if !noConfig {
-		configPath, err = config.ResolvePath(workdir, root, explicitConfigPath)
+		configPath, err := config.ResolvePath(workdir, explicitConfigPath)
 		if err != nil {
 			failures = append(failures, errs.New(errs.Code("invalid_config"), at+".config", singleLine(err.Error())))
 		} else {
@@ -335,8 +305,7 @@ func prepareCommand(command, global model.OrderedObject, name, at, workdir strin
 
 	prepared := preparedCommand{
 		name:      name,
-		root:      root,
-		rootIsDir: rootInfo.IsDir(),
+		workdir:   workdir,
 		discovery: discovery,
 		strict:    strict,
 		verbose:   verbose,
@@ -359,8 +328,8 @@ func prepareCommand(command, global model.OrderedObject, name, at, workdir strin
 		var operationErrors []errs.Error
 		prepared.operations, operationErrors = parseOperations(command, at)
 		failures = append(failures, operationErrors...)
-		if rootInfo.IsDir() && len(conditions) == 0 && !prepared.all {
-			failures = append(failures, errs.New(errs.Code("missing_filter"), at, `directory update requires "where" or "all":true`))
+		if len(conditions) == 0 && !prepared.all {
+			failures = append(failures, errs.New(errs.Code("missing_filter"), at, `update requires "where" or "all":true`))
 		}
 	}
 	return prepared, failures
@@ -502,15 +471,6 @@ func chooseValue(command, global model.OrderedObject, key string) (model.Value, 
 		return value, true
 	}
 	return global.Get(key)
-}
-
-func stringSetting(object model.OrderedObject, key string) (string, bool) {
-	value, exists := object.Get(key)
-	if !exists {
-		return "", false
-	}
-	text, ok := value.StringValue()
-	return text, ok
 }
 
 func boolSetting(object model.OrderedObject, key string, fallback bool) bool {

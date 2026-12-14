@@ -70,7 +70,6 @@ func TestValidateConfigAllowlistAndTypes(t *testing.T) {
 
 func TestValidateGlobalProtectsForbiddenFields(t *testing.T) {
 	valid := mustObject(t, `{
-		"root":"items",
 		"include":["data/**/*.json"],
 		"query":{"select":["_path"],"limit":0}
 	}`)
@@ -78,6 +77,7 @@ func TestValidateGlobalProtectsForbiddenFields(t *testing.T) {
 		t.Fatalf("valid global params rejected: %v", err)
 	}
 	for _, input := range []string{
+		`{"root":"items"}`,
 		`{"where":"status = 'ready'"}`,
 		`{"all":true}`,
 		`{"ops":[]}`,
@@ -150,26 +150,19 @@ func TestReadReportsInvalidSemanticConfigPath(t *testing.T) {
 
 func TestResolvePathSupportsDefaultFileAndExplicitPaths(t *testing.T) {
 	workdir := t.TempDir()
-	dataFile := filepath.Join(workdir, "item.json")
-	if err := os.WriteFile(dataFile, []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
 	tests := []struct {
 		name     string
-		root     string
 		explicit string
 		want     string
 	}{
-		{"default working directory", "", "", filepath.Join(workdir, ".filebase", "config.json")},
-		{"root directory", "items", "", filepath.Join(workdir, "items", ".filebase", "config.json")},
-		{"windows-style relative root", `items\nested`, "", filepath.Join(workdir, "items", "nested", ".filebase", "config.json")},
-		{"single file root", dataFile, "", filepath.Join(workdir, ".filebase", "config.json")},
-		{"explicit relative path", "items", ".settings/config.json", filepath.Join(workdir, ".settings", "config.json")},
+		{"default working directory", "", filepath.Join(workdir, ".filebase", "config.json")},
+		{"explicit relative path", ".settings/config.json", filepath.Join(workdir, ".settings", "config.json")},
+		{"explicit absolute path", filepath.Join(workdir, "custom", "cfg.json"), filepath.Join(workdir, "custom", "cfg.json")},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := ResolvePath(workdir, test.root, test.explicit)
+			got, err := ResolvePath(workdir, test.explicit)
 			if err != nil {
 				t.Fatal(err)
 			}

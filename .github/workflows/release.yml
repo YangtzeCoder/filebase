@@ -104,6 +104,41 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare release notes
+        shell: sh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          VERSION=${TAG#v}
+          rm -f RELEASE_NOTES.md
+          if [ -f CHANGELOG.md ]; then
+            awk -v tag="$TAG" -v ver="$VERSION" '
+              BEGIN { found = 0 }
+              /^##[[:space:]]+/ {
+                if (found) exit
+                line = $0
+                sub(/^##[[:space:]]+\[?/, "", line)
+                if (index(line, tag) == 1) {
+                  rest = substr(line, length(tag) + 1)
+                  if (rest == "" || rest ~ /^(\]|[[:space:]]|\()/) { found = 1; next }
+                }
+                if (index(line, ver) == 1) {
+                  rest = substr(line, length(ver) + 1)
+                  if (rest == "" || rest ~ /^(\]|[[:space:]]|\()/) { found = 1; next }
+                }
+              }
+              found { lines[++n] = $0 }
+              END {
+                start = 1
+                while (start <= n && lines[start] ~ /^[[:space:]]*$/) start++
+                end = n
+                while (end >= start && lines[end] ~ /^[[:space:]]*$/) end--
+                for (i = start; i <= end; i++) print lines[i]
+              }
+            ' CHANGELOG.md > RELEASE_NOTES.md
+          fi
+
       - name: Create Draft Release, upload assets, and publish
         shell: sh
         env:
@@ -111,8 +146,15 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          gh release create "$TAG" dist/* \
-            --draft \
-            --title "$TAG" \
-            --generate-notes
+          if [ -s RELEASE_NOTES.md ]; then
+            gh release create "$TAG" dist/* \
+              --draft \
+              --title "$TAG" \
+              --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" dist/* \
+              --draft \
+              --title "$TAG" \
+              --generate-notes
+          fi
           gh release edit "$TAG" --draft=false

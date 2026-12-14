@@ -10,10 +10,10 @@
 - **排除路径**：
   - `.filebase/`（以及 `.filebase` 内的任何路径）会被永久排除。
   - `.git` 与 `node_modules` 目录默认跳过，除非被 `include` glob 模式显式匹配。
+  - 匹配整树 `exclude` 模式（如 `workspace/**`、`**/vendor/**`）的目录会在遍历时直接剪枝跳过；非整树模式（如 `dir/*`、`dir/**/*.json`）仍会进入目录并按文件级规则过滤。
   - 目录扫描会跳过符号链接条目，即使它们匹配 `include` 也会跳过。
-- **显式指定 `root`**：须传入普通文件或目录；直接将符号链接作为 `root` 传入会以 `invalid_arg` 失败（定位在 `commands[i].root`）。若路径经由作为符号链接的父目录解析，仍可正常访问；遇到此类路径时，请先核实解析后的实际目标，并使用该目标路径执行更新。
-- **Glob 匹配**：`include` 与 `exclude` 使用 `doublestar` glob 规则，针对 POSIX 相对路径 `_path` 进行匹配。文件必须至少匹配一条 `include` 规则（若非空），且不匹配任何 `exclude` 规则。
-- **`max_depth`**：`1` 仅扫描直接位于 `root` 下的文件；`2` 包含一层子目录，以此类推。
+- **Glob 匹配**：`include` 与 `exclude` 使用 `doublestar` glob 规则，针对相对 `--workdir` 的 POSIX 相对路径 `_path` 进行匹配。文件必须至少匹配一条 `include` 规则（若非空），且不匹配任何 `exclude` 规则。
+- **`max_depth`**：`1` 仅扫描直接位于 `--workdir` 下的文件；`2` 包含一层子目录，以此类推。
 
 ## 格式编解码与写回行为
 

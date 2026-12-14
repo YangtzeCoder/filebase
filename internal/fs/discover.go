@@ -53,7 +53,7 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("inspect root %q: %w", root, err)
 	}
-	if !info.IsDir() && !info.Mode().IsRegular() {
+	if !info.IsDir() {
 		return []File{}, nil
 	}
 	if insideFilebaseDir(absoluteRoot) {
@@ -65,14 +65,6 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 	}
 	if insideFilebaseDir(resolvedRoot) {
 		return []File{}, nil
-	}
-
-	if !info.IsDir() {
-		file, ok := makeFile(absoluteRoot, filepath.Base(absoluteRoot), options)
-		if !ok {
-			return []File{}, nil
-		}
-		return []File{file}, nil
 	}
 
 	files := make([]File, 0)
@@ -97,6 +89,9 @@ func Discover(root string, options DiscoverOptions) ([]File, error) {
 		depth := strings.Count(relative, "/") + 1
 		if entry.IsDir() {
 			if isDefaultExcludedDir(entry.Name()) && !includeTargetsDefaultExcludedDir(options.Include, relative) {
+				return filepath.SkipDir
+			}
+			if isExcludedDir(options.Exclude, relative) {
 				return filepath.SkipDir
 			}
 			if options.MaxDepth > 0 && depth >= options.MaxDepth {
@@ -226,6 +221,48 @@ func matchesAny(patterns []string, path string, defaultValue bool) bool {
 
 func isDefaultExcludedDir(name string) bool {
 	return name == ".git" || name == "node_modules"
+}
+
+func isExcludedDir(patterns []string, relative string) bool {
+	for _, pattern := range patterns {
+		if pattern == "**" {
+			return true
+		}
+		prefix, ok := excludeDirPrefix(pattern)
+		if !ok || prefix == "" {
+			continue
+		}
+		if prefix == "**" {
+			return true
+		}
+		matched, err := doublestar.Match(prefix, relative)
+		if err == nil && matched {
+			return true
+		}
+	}
+	return false
+}
+
+func excludeDirPrefix(pattern string) (string, bool) {
+	trimmed := pattern
+	matched := false
+	for strings.HasSuffix(trimmed, "/**") {
+		candidate := strings.TrimSuffix(trimmed, "/**")
+		if hasTrailingOddBackslashes(candidate) {
+			break
+		}
+		trimmed = candidate
+		matched = true
+	}
+	return trimmed, matched
+}
+
+func hasTrailingOddBackslashes(text string) bool {
+	count := 0
+	for i := len(text) - 1; i >= 0 && text[i] == '\\'; i-- {
+		count++
+	}
+	return count%2 == 1
 }
 
 func includeTargetsDefaultExcludedDir(patterns []string, relativePath string) bool {

@@ -23,7 +23,7 @@ metadata:
      powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\ensure.ps1"
      ```
 
-2. **直接调用 `<bin>`**：通过 `filebase [-C|--workdir <dir>] exec <json|->` 执行（优先通过 `stdin` 传入 `exec -`；`-C <dir>` / `--workdir <dir>` 为可选项，默认为当前工作目录 `.`；如需指定其他目录而不依赖 `cd`，可传入 `-C <dir>` 或在请求中设置 `"root"`）：
+2. **直接调用 `<bin>`**：通过 `filebase [-C|--workdir <dir>] exec <json|->` 执行（优先通过 `stdin` 传入 `exec -`；`-C <dir>` / `--workdir <dir>` 为可选项，默认为当前工作目录 `.`，应始终指向**项目根目录**；多集合仓库应在项目根运行并通过 `include` 按集合限定范围，而不是切换到子目录）：
    - **macOS / Linux / Windows (Git Bash / MSYS2)**：
      ```sh
      "<bin>" exec - <<'EOF'
@@ -103,7 +103,7 @@ metadata:
 
 ### 4. 更新单个文件
 
-将 `root` 设为受支持的文件路径即可仅更新该文件。单文件更新无需提供 `where` 或 `"all": true`：
+所有 `update` 一律要求 `where` 或 `"all": true`。更新单个文件时，通过 `include` 限定文件并配合 `where: "_path = '...'"` 实现（`include` 避免解码无关文件，`where` 满足安全护栏；文件不存在时返回 `matched: 0`；若文件名包含 `[`、`*` 等 glob 字符，可省略 `include` 仅用 `where`）：
 
 ```json
 {
@@ -111,7 +111,8 @@ metadata:
   "commands": [
     {
       "cmd": "update",
-      "root": "notes/todo.json",
+      "include": ["notes/todo.json"],
+      "where": "_path = 'notes/todo.json'",
       "ops": [
         "set status = 'done'"
       ]
@@ -138,7 +139,7 @@ metadata:
 ## 安全规则
 
 - **按需选择是否预览**：当用户明确要求先看变更再应用，或预览有助于核实更新范围与影响（例如大范围批量修改或筛选条件不确定）时，先使用 `dry_run`；对于范围明确且低风险的更新，若预览价值不大可直接执行。
-- **绝不擅自猜测 `"all": true`**：目录级 `update` 若未指定 `where` 将被拒绝（`missing_filter`）。仅当用户明确意图修改目录内所有匹配文件时，才可传入 `"all": true`。
+- **绝不擅自猜测 `"all": true`**：`update` 若未指定 `where` 将被拒绝（`missing_filter`）。仅当用户明确意图修改匹配范围中的所有文件时，才可传入 `"all": true`。
 - **写回行为**：未发生逻辑变更的文件绝不会重写磁盘。对于 `.md` 文件，Markdown 正文会逐字节完整保留；当文件确实发生变更时，重写后的 JSON、YAML、TOML 及 Front Matter 区块会移除注释及手工排版空行/缩进。
 
 ## `exec` 请求结构
@@ -148,23 +149,22 @@ metadata:
 | 字段 | 类型 | 作用域 | 说明 |
 | :--- | :--- | :--- | :--- |
 | `cmd` | `"query"` \| `"update"` | `query`, `update`（必填） | 命令类型 |
-| `root` | 非空字符串 | `global`, `query`, `update` | 目标目录或单个文件（相对于 `--workdir` 解析，默认为 `.`） |
 | `format` | `"all"` \| `"json"` \| `"md"` \| `"yaml"` \| `"toml"` | `global`, `query`, `update` | 默认为 `"all"`；`"md"` 匹配 `_format: "md-frontmatter"` |
-| `include` | `string[]` | `global`, `query`, `update` | 针对 POSIX `_path` 匹配的 doublestar glob 规则 |
-| `exclude` | `string[]` | `global`, `query`, `update` | 针对 POSIX `_path` 匹配的 doublestar glob 规则 |
-| `max_depth` | 整数 `>= 1` | `global`, `query`, `update` | 目录遍历深度（`1` 表示仅限直接子文件） |
+| `include` | `string[]` | `global`, `query`, `update` | 针对相对 `--workdir` 的 POSIX `_path` 匹配的 doublestar glob 规则 |
+| `exclude` | `string[]` | `global`, `query`, `update` | 针对相对 `--workdir` 的 POSIX `_path` 匹配的 doublestar glob 规则 |
+| `max_depth` | 整数 `>= 1` | `global`, `query`, `update` | 相对于 `--workdir` 的目录遍历深度（`1` 表示仅限直接子文件） |
 | `strict` | 布尔值 | `global`, `query`, `update` | 遇到首个文件错误即中止（默认为 `false`） |
 | `config` | 非空字符串 | `global`, `query`, `update` | 显式指定的配置文件 JSON 路径 |
 | `no_config` | 布尔值 | `global`, `query`, `update` | 禁用读取 `.filebase/config.json` |
 | `verbose` | 布尔值 | `global`, `query`, `update` | 在实际 `update` 写入响应中包含 `changes`（`query` 可接受但无效果） |
-| `where` | 字符串 \| `string[]` | `query`, `update` | 数组元素之间以 `AND` 连接；目录级 `update` 除非设置 `"all": true` 否则必填（单文件 `root` 可选） |
+| `where` | 字符串 \| `string[]` | `query`, `update` | 数组元素之间以 `AND` 连接；`update` 除非设置 `"all": true` 否则必填 |
 | `select` | `string[]` | `query`, `global.query` | 缺失字段输出 `null`；点分路径扁平输出（如 `{"meta.x": ...}`）；省略时返回文档字段 + `_path` + `_format` |
 | `sort` | `string[]` | `query`, `global.query` | `-` 降序 / `+` 或无前缀升序；缺失或 `null` 排在最后；默认及并列兜底排序为 `_path` 升序 |
 | `limit` | 整数 `>= 0` | `query`, `global.query` | `offset` 之后最多返回的记录数 |
 | `offset` | 整数 `>= 0` | 仅 `query` | 在应用 `limit` 前跳过的记录数 |
 | `count` | 布尔值 | 仅 `query` | 若为 `true`，省略 `records` 与 `returned`，仅返回 `total` |
 | `ops` | `string[]` | 仅 `update`（必填） | 有序变更 DSL 操作列表（`set`、`add`、`unset`、`rename`）；详见 [`references/exec-reference.md`](references/exec-reference.md) |
-| `all` | 布尔值 | 仅 `update` | 不使用 `where` 更新目录时必须显式设为 `true` |
+| `all` | 布尔值 | 仅 `update` | 不使用 `where` 更新时必须显式设为 `true` |
 | `dry_run` | 布尔值 | `update`, `global` | 预览 `update` 而不落盘。即使 `verbose` 为 `false`，也会为拟修改的文件输出 `changes`；当 `modified` 为 `0` 时省略 `changes`。 |
 
 - 未知字段或超出作用域的字段会被拒绝（`forbidden_field`）。
@@ -174,7 +174,7 @@ metadata:
 ## 核心语法与规则
 
 - **内置只读元字段**：`_path`（POSIX 相对路径）、`_dir`、`_name`、`_format`（`"json"`、`"md-frontmatter"`、`"yaml"`、`"toml"`）。文件发现的 `format` 过滤条件使用 `"md"`（而非 `"md-frontmatter"`）。省略 `select` 时返回文档字段以及 `_path` 和 `_format`（不含 `_dir` 和 `_name`）。这四个字段均为只读，不能作为 `ops` 的修改目标（`reserved_field`）。
-- **文件发现**：支持 `.json`、`.md`、`.yaml`、`.yml` 和 `.toml`（不区分大小写）。扫描时跳过符号链接，永久排除 `.filebase/`，且除非被 `include` 显式匹配，否则跳过 `.git` 和 `node_modules`。可将普通文件或目录作为 `root` 传入；若路径经过作为符号链接的父目录，请核实解析后的实际目标路径。
+- **文件发现**：支持 `.json`、`.md`、`.yaml`、`.yml` 和 `.toml`（不区分大小写）。扫描时跳过符号链接，永久排除 `.filebase/`，且除非被 `include` 显式匹配，否则跳过 `.git` 和 `node_modules`。匹配整树 `exclude` 模式（如 `dir/**`）的目录会在遍历时直接剪枝跳过。若 `--workdir` 路径经过作为符号链接的父目录，请核实解析后的实际目标路径。
 - **点分路径**：各层级以 `.` 分隔（例如 `meta.author.name`）。`set` 和 `add` 会自动创建缺失的中间对象（字面 `.` / `\` 的转义及 `path_conflict` 说明见 [`references/exec-reference.md`](references/exec-reference.md)）。
 - **`where` 表达式**：
   - **标识符限制**：`where` 中的字段路径仅匹配 `[A-Za-z_][A-Za-z0-9_.\\]*`。包含 `-`、`/`、非 ASCII 字符或以数字开头的键名会导致 `invalid_where`（尽管这些键名在 `select` 和 `ops` 中可用）；此类情况可不带 `where` 仅用 `select` 查询并在调用端过滤。

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -223,7 +224,7 @@ func TestDiscoverIncludeCanSelectDefaultExcludedDirectory(t *testing.T) {
 	}
 }
 
-func TestDiscoverDepthAndSingleFileRoot(t *testing.T) {
+func TestDiscoverMaxDepthAndIgnoresSingleFileRoot(t *testing.T) {
 	root := t.TempDir()
 	filesToCreate := []string{"one.json", "sub/two.json", "sub/deep/three.json"}
 	for _, name := range filesToCreate {
@@ -248,8 +249,61 @@ func TestDiscoverDepthAndSingleFileRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(single) != 1 || single[0].RelativePath != "two.json" {
-		t.Fatalf("single-file root = %+v", single)
+	if len(single) != 0 {
+		t.Fatalf("single-file discover = %+v, want empty", single)
+	}
+}
+
+func TestDiscoverPrunesExcludedDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{
+		"keep.json",
+		"docs/a.md",
+		"partial/skip.json",
+		"partial/nested/keep.md",
+		"workspace/sub/ignored.json",
+		"nested/vendor/ignored.json",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		lockedDir := filepath.Join(root, "workspace", "locked")
+		if err := os.MkdirAll(lockedDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(lockedDir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(lockedDir, 0o755); err != nil {
+				t.Errorf("restore locked permissions: %v", err)
+			}
+		})
+		if _, err := os.ReadDir(lockedDir); err == nil {
+			t.Skip("chmod 0 directory remained readable")
+		}
+	}
+
+	files, err := Discover(root, DiscoverOptions{
+		Exclude: []string{"workspace/**", "**/vendor/**", "partial/*.json", "partial/*"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(files))
+	for i, file := range files {
+		got[i] = file.RelativePath
+	}
+	want := []string{"docs/a.md", "keep.json", "partial/nested/keep.md"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("discovered paths = %v, want %v", got, want)
 	}
 }
 

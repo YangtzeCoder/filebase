@@ -41,7 +41,7 @@ type configWriteResult struct {
 }
 
 func newConfigCommand(workdir func() string) *cobra.Command {
-	var root, configPath string
+	var configPath string
 	command := &cobra.Command{
 		Use:   "config",
 		Short: "Inspect and manage project configuration",
@@ -50,24 +50,23 @@ func newConfigCommand(workdir func() string) *cobra.Command {
 			return errs.New(errs.CodeInvalidArg, "args", "missing subcommand, expected one of: show, get, set, unset (use --help for usage)")
 		},
 	}
-	command.PersistentFlags().StringVar(&root, "root", "", "Target directory or file")
 	command.PersistentFlags().StringVar(&configPath, "config", "", "Explicit config file path")
 	command.AddCommand(
-		newConfigShowCommand(workdir, &root, &configPath),
-		newConfigGetCommand(workdir, &root, &configPath),
-		newConfigSetCommand(workdir, &root, &configPath),
-		newConfigUnsetCommand(workdir, &root, &configPath),
+		newConfigShowCommand(workdir, &configPath),
+		newConfigGetCommand(workdir, &configPath),
+		newConfigSetCommand(workdir, &configPath),
+		newConfigUnsetCommand(workdir, &configPath),
 	)
 	return command
 }
 
-func newConfigShowCommand(workdir func() string, root, configPath *string) *cobra.Command {
+func newConfigShowCommand(workdir func() string, configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
 		Short: "Show the current project configuration",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			path, values, exists, err := readConfigForCommand(workdir(), *root, *configPath)
+			path, values, exists, err := readConfigForCommand(workdir(), *configPath)
 			if err != nil {
 				return err
 			}
@@ -82,13 +81,13 @@ func newConfigShowCommand(workdir func() string, root, configPath *string) *cobr
 	}
 }
 
-func newConfigGetCommand(workdir func() string, root, configPath *string) *cobra.Command {
+func newConfigGetCommand(workdir func() string, configPath *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <key>",
 		Short: "Get one project configuration value",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path, values, _, err := readConfigForCommand(workdir(), *root, *configPath)
+			path, values, _, err := readConfigForCommand(workdir(), *configPath)
 			if err != nil {
 				return err
 			}
@@ -110,14 +109,14 @@ func newConfigGetCommand(workdir func() string, root, configPath *string) *cobra
 	}
 }
 
-func newConfigSetCommand(workdir func() string, root, configPath *string) *cobra.Command {
+func newConfigSetCommand(workdir func() string, configPath *string) *cobra.Command {
 	var dryRun, verbose bool
 	command := &cobra.Command{
 		Use:   "set <key>=<value>...",
 		Short: "Set one or more project configuration values",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path, original, _, err := readConfigForCommand(workdir(), *root, *configPath)
+			path, original, _, err := readConfigForCommand(workdir(), *configPath)
 			if err != nil {
 				return err
 			}
@@ -170,14 +169,14 @@ func newConfigSetCommand(workdir func() string, root, configPath *string) *cobra
 	return command
 }
 
-func newConfigUnsetCommand(workdir func() string, root, configPath *string) *cobra.Command {
+func newConfigUnsetCommand(workdir func() string, configPath *string) *cobra.Command {
 	var dryRun, verbose bool
 	command := &cobra.Command{
 		Use:   "unset <key>...",
 		Short: "Remove one or more project configuration values",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			path, original, _, err := readConfigForCommand(workdir(), *root, *configPath)
+			path, original, _, err := readConfigForCommand(workdir(), *configPath)
 			if err != nil {
 				return err
 			}
@@ -217,8 +216,8 @@ func newConfigUnsetCommand(workdir func() string, root, configPath *string) *cob
 	return command
 }
 
-func readConfigForCommand(workdir, root, explicitPath string) (string, *model.OrderedObject, bool, error) {
-	path, err := config.ResolvePath(workdir, root, explicitPath)
+func readConfigForCommand(workdir, explicitPath string) (string, *model.OrderedObject, bool, error) {
+	path, err := config.ResolvePath(workdir, explicitPath)
 	if err != nil {
 		return "", nil, false, errs.New(errs.Code("invalid_config"), "--config", singleLine(err.Error()))
 	}

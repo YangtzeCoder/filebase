@@ -2,10 +2,10 @@
 name: release
 description: >-
   Prepare and execute a filebase release (check git state, ask the user to
-  choose a SemVer version, run tests, sync VERSION and SKILL.md
-  metadata.version, create release commit and tag, optionally push the tag,
-  and push the branch after confirming all release assets are published).
-  Manual invocation only; never trigger automatically.
+  choose a SemVer version, run tests, update CHANGELOG.md release notes, sync
+  VERSION and SKILL.md metadata.version, create release commit and tag,
+  optionally push the tag, and push the branch after confirming all release
+  assets are published). Manual invocation only; never trigger automatically.
 disable-model-invocation: true
 metadata:
   internal: true
@@ -51,18 +51,22 @@ metadata:
    - 必须匹配与 CI 一致的 SemVer 正则：`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`。
    - 确认本地不存在同名 Tag（`git rev-parse -q --verify refs/tags/v<VERSION>` 应失败）；若已存在，中止并重新让用户选择。
 
-## Step 3: 运行测试、同步版本、提交与打标
+## Step 3: 运行测试、编写 Release 说明、同步版本、提交与打标
 
 1. **运行单元测试**：执行 `go test ./...`。任一测试失败即中止，不修改版本文件。
-2. **同步版本文件**（保持 UTF-8 无 BOM、LF 换行）：
+2. **编写并确认 Release 说明（`CHANGELOG.md`）**：
+   - 基于 Step 1 收集的待发布提交记录（如 `git log <latest-tag>..HEAD --no-merges`，必要时结合关键变更文件摘要），为 `v<VERSION>` 起草简明、面向用户的 Release 说明（例如按 `### 新增` / `### 修复` / `### 变更` / `### 文档` 归类，仅保留非空分组）。
+   - 向用户展示草拟的 Release 说明，通过交互式提问工具（或对话选项回退）请用户确认或提出修改意见（允许跳过不写入 `CHANGELOG.md`，此时 CI 将回退为自动生成提交列表）。
+   - 若用户确认写入：更新仓库根目录 `CHANGELOG.md`（不存在则创建，顶部包含 `# Changelog`；保持 UTF-8 无 BOM、LF 换行），在最上方插入本版本区块，标题格式统一为 `## v<VERSION> (YYYY-MM-DD)`（GitHub 与 CNB 的 Release CI 会自动提取该区块作为对应平台的 Release 说明）。
+3. **同步版本文件**（保持 UTF-8 无 BOM、LF 换行）：
    - 更新 `skills/filebase/VERSION` 为裸版本号 `<VERSION>`（无 `v` 前缀，末尾保留单个 LF）。
    - 更新 `skills/filebase/SKILL.md` frontmatter 中 `metadata.version` 为 `"<VERSION>"`（仅修改该行，不改写其余内容）。
-3. **一致性复核**：
+4. **一致性复核**：
    - 核对 `skills/filebase/VERSION` 与 `skills/filebase/SKILL.md` 的 `metadata.version` 均严格等于 `<VERSION>`。
-4. **提交与打 Tag**：
-   - 检查 `git diff -- skills/filebase/VERSION skills/filebase/SKILL.md`：
-     - 若有变更：仅执行 `git add skills/filebase/VERSION skills/filebase/SKILL.md` 与 `git commit -m "chore(release): v<VERSION>"`。
-     - 若无变更（例如首次发版时两文件已在 `HEAD` 中且版本已是 `<VERSION>`）：确认 `HEAD` 已包含上述两文件后跳过 commit，不创建空提交。
+5. **提交与打 Tag**：
+   - 检查 `git diff -- skills/filebase/VERSION skills/filebase/SKILL.md CHANGELOG.md`（以及 `CHANGELOG.md` 是否为新增未跟踪文件）：
+     - 若有变更：仅执行 `git add` 上述变更文件（含 `CHANGELOG.md`，若本次写入了它）与 `git commit -m "chore(release): v<VERSION>"`。
+     - 若无变更（例如首次发版时版本文件已在 `HEAD` 中且未修改 `CHANGELOG.md`）：确认 `HEAD` 已包含版本文件后跳过 commit，不创建空提交。
    - 执行 `git tag v<VERSION>`。
 
 ## Step 4: 确认并推送 Tag

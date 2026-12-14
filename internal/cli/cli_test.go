@@ -74,7 +74,7 @@ func TestExecPrevalidationPreventsWritesAndAggregatesErrors(t *testing.T) {
 	}{
 		{
 			name:    "invalid expression and reserved field",
-			command: `{"cmd":"update","root":"record.json","where":"status =","ops":["set _path = 'bad'"]}`,
+			command: `{"cmd":"update","include":["record.json"],"where":"status =","ops":["set _path = 'bad'"]}`,
 			wantErrors: []errs.Error{
 				{Code: "invalid_where", At: "commands[1].where"},
 				{Code: "reserved_field", At: "commands[1].ops[0].path"},
@@ -99,7 +99,7 @@ func TestExecPrevalidationPreventsWritesAndAggregatesErrors(t *testing.T) {
 			request := fmt.Sprintf(`{
 				"version":1,
 				"commands":[
-					{"cmd":"update","root":"record.json","ops":["set status = 'active'"]},
+					{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":["set status = 'active'"]},
 					%s
 				]
 			}`, test.command)
@@ -118,8 +118,8 @@ func TestExecDSLPrevalidationRejectsNonStringAndPreventsEarlierWrites(t *testing
 		"version":1,
 		"global":{"no_config":true},
 		"commands":[
-			{"cmd":"update","root":"record.json","ops":["set status = 'active'"]},
-			{"cmd":"update","root":"record.json","ops":["set status = 'invalid'",false]}
+			{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":["set status = 'active'"]},
+			{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":["set status = 'invalid'",false]}
 		]
 	}`
 	assertExecPrevalidationFailure(t, root, request, errs.Error{
@@ -129,57 +129,87 @@ func TestExecDSLPrevalidationRejectsNonStringAndPreventsEarlierWrites(t *testing
 	assertTestFileUnchanged(t, path, initial, mtime)
 
 	assertExecPrevalidationFailure(t, root,
-		`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":{}}]}`,
+		`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":{}}]}`,
 		errs.Error{Code: "invalid_arg", At: "commands[0].ops"},
 	)
 }
 
-func TestExecRejectsSymlinkRootsBeforeAnyWrite(t *testing.T) {
-	tests := []struct {
-		name    string
-		command string
-	}{
-		{"query file link", `{"cmd":"query","root":"link.json"}`},
-		{"preview file link", `{"cmd":"update","root":"link.json","dry_run":true,"ops":["set status = 'review'"]}`},
-		{"update file link", `{"cmd":"update","root":"link.json","ops":["set status = 'review'"]}`},
-		{"query directory link", `{"cmd":"query","root":"dir-link"}`},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			outside := t.TempDir()
-			local := filepath.Join(root, "record.json")
-			target := filepath.Join(outside, "target.json")
-			const initial = `{"status":"draft"}`
-			localMtime := writeTestFileWithFixedMtime(t, local, initial)
-			targetMtime := writeTestFileWithFixedMtime(t, target, initial)
-			fileLink := filepath.Join(root, "link.json")
-			if err := os.Symlink(target, fileLink); err != nil {
-				t.Skipf("symlinks are unavailable: %v", err)
-			}
-			dirLink := filepath.Join(root, "dir-link")
-			if err := os.Symlink(outside, dirLink); err != nil {
-				t.Fatal(err)
-			}
+func TestExecAndConfigRejectRemovedRootParameter(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "record.json")
+	const initial = `{"status":"draft"}`
+	mtime := writeTestFileWithFixedMtime(t, path, initial)
 
-			request := fmt.Sprintf(`{
-				"version":1,
-				"commands":[
-					{"cmd":"update","root":"record.json","ops":["set status = 'active'"]},
-					%s
-				]
-			}`, test.command)
-			assertExecPrevalidationFailure(t, root, request, errs.Error{Code: "invalid_arg", At: "commands[1].root"})
-			assertTestFileUnchanged(t, local, initial, localMtime)
-			assertTestFileUnchanged(t, target, initial, targetMtime)
-			if got, err := os.Readlink(fileLink); err != nil || got != target {
-				t.Errorf("file link target = %q, %v; want %q", got, err, target)
-			}
-			if got, err := os.Readlink(dirLink); err != nil || got != outside {
-				t.Errorf("directory link target = %q, %v; want %q", got, err, outside)
-			}
-		})
+	assertExecPrevalidationFailure(t, root, `{
+		"version":1,
+		"global":{"root":"items"},
+		"commands":[{"cmd":"query"}]
+	}`, errs.Error{Code: "forbidden_field", At: "global.root"})
+
+	assertExecPrevalidationFailure(t, root, `{
+		"version":1,
+		"commands":[
+			{"cmd":"update","all":true,"ops":["set status = 'active'"]},
+			{"cmd":"query","root":"items"}
+		]
+	}`, errs.Error{Code: "forbidden_field", At: "commands[1].root"})
+	assertTestFileUnchanged(t, path, initial, mtime)
+
+	code, outputText := runCLI(t, root, "config", "show", "--root", "sub")
+	if code != 1 {
+		t.Fatalf("config show --root returned code %d, want 1: %s", code, outputText)
 	}
+	var response responseEnvelope
+	if err := json.Unmarshal([]byte(outputText), &response); err != nil {
+		t.Fatalf("decode config --root error %q: %v", outputText, err)
+	}
+	if response.Status != "failed" || len(response.Errors) != 1 || response.Errors[0].Code != errs.CodeInvalidArg {
+		t.Fatalf("config --root response = %+v", response)
+	}
+}
+
+func TestExecSingleFileUpdateViaIncludeAndWherePath(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, ".filebase", "config.json"), `{"exclude":["ignored/**"]}`)
+	todoPath := filepath.Join(root, "notes", "todo.json")
+	otherPath := filepath.Join(root, "notes", "other.json")
+	skipPath := filepath.Join(root, "ignored", "skip.json")
+	writeTestFile(t, todoPath, `{"status":"draft"}`)
+	otherMtime := writeTestFileWithFixedMtime(t, otherPath, `{"status":"draft"}`)
+	skipMtime := writeTestFileWithFixedMtime(t, skipPath, `{"status":"draft"}`)
+
+	response := runExec(t, root, `{
+		"version":1,
+		"commands":[
+			{"cmd":"update","include":["notes/todo.json"],"where":"_path = 'notes/todo.json'","ops":["set status = 'done'"]},
+			{"cmd":"update","include":["ignored/skip.json"],"where":"_path = 'ignored/skip.json'","ops":["set status = 'done'"]}
+		]
+	}`)
+	if response.Status != "ok" || len(response.Results) != 2 {
+		t.Fatalf("single-file update response = %+v", response)
+	}
+	var first, second struct {
+		Matched  int `json:"matched"`
+		Modified int `json:"modified"`
+	}
+	if err := json.Unmarshal(response.Results[0], &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(response.Results[1], &second); err != nil {
+		t.Fatal(err)
+	}
+	if first.Matched != 1 || first.Modified != 1 || second.Matched != 0 || second.Modified != 0 {
+		t.Fatalf("single-file update results = (%+v, %+v)", first, second)
+	}
+	todoData, err := os.ReadFile(todoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(todoData), `"status": "done"`) {
+		t.Fatalf("todo.json contents = %s", todoData)
+	}
+	assertTestFileUnchanged(t, otherPath, `{"status":"draft"}`, otherMtime)
+	assertTestFileUnchanged(t, skipPath, `{"status":"draft"}`, skipMtime)
 }
 
 func TestExecDSLOperationsApplyInOrder(t *testing.T) {
@@ -189,7 +219,7 @@ func TestExecDSLOperationsApplyInOrder(t *testing.T) {
 	request := `{
 		"version":1,
 		"global":{"no_config":true},
-		"commands":[{"cmd":"update","root":"record.json","ops":[
+		"commands":[{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":[
 			"set status = 'review'",
 			"add status = 'ignored'",
 			"add with = 'ignored'",
@@ -230,7 +260,7 @@ func TestExecDSLReportsSyntaxColumnAndSupportsEmptyOps(t *testing.T) {
 	invalid := runExec(t, root, `{
 		"version":1,
 		"global":{"no_config":true},
-		"commands":[{"cmd":"update","root":"record.json","ops":["set café = 1 extra"]}]
+		"commands":[{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":["set café = 1 extra"]}]
 	}`)
 	if invalid.Status != "failed" || len(invalid.Errors) != 1 ||
 		invalid.Errors[0].Code != "invalid_ops" || invalid.Errors[0].At != "commands[0].ops[0]" ||
@@ -238,7 +268,7 @@ func TestExecDSLReportsSyntaxColumnAndSupportsEmptyOps(t *testing.T) {
 		t.Fatalf("invalid DSL response = %+v", invalid)
 	}
 
-	empty := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":[]}]}`)
+	empty := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":[]}]}`)
 	if empty.Status != "ok" {
 		t.Fatalf("empty operations response = %+v", empty)
 	}
@@ -250,7 +280,7 @@ func TestExecDSLRenameOverwriteWithNullTarget(t *testing.T) {
 	const initial = `{"source":"replacement","target":null}`
 	mtime := writeTestFileWithFixedMtime(t, path, initial)
 
-	conflict := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":["rename source to target"]}]}`)
+	conflict := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":["rename source to target"]}]}`)
 	if conflict.Status != "failed" || len(conflict.Results) != 1 {
 		t.Fatalf("rename conflict response = %+v", conflict)
 	}
@@ -265,7 +295,7 @@ func TestExecDSLRenameOverwriteWithNullTarget(t *testing.T) {
 	}
 	assertTestFileUnchanged(t, path, initial, mtime)
 
-	overwritten := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":"record.json","ops":["rename source to target with overwrite"]}]}`)
+	overwritten := runExec(t, root, `{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","include":["record.json"],"where":"_path = 'record.json'","ops":["rename source to target with overwrite"]}]}`)
 	if overwritten.Status != "ok" {
 		t.Fatalf("rename overwrite response = %+v", overwritten)
 	}
@@ -399,7 +429,7 @@ func TestExecStrictFailureSkipsLaterCommands(t *testing.T) {
 	request := `{
 		"version":1,
 		"global":{"no_config":true,"strict":true},
-		"commands":[{"cmd":"query"},{"cmd":"query","root":"b.json"}]
+		"commands":[{"cmd":"query"},{"cmd":"query","include":["b.json"]}]
 	}`
 	response := runExec(t, root, request)
 	if response.Status != "failed" || len(response.Results) != 2 {
@@ -933,8 +963,8 @@ func TestExecUpdateErrorCodesUseTypedErrors(t *testing.T) {
 			root := t.TempDir()
 			writeTestFile(t, filepath.Join(root, test.file), test.data)
 			request := fmt.Sprintf(
-				`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","root":%q,"ops":[%q]}]}`,
-				test.file, test.operation,
+				`{"version":1,"global":{"no_config":true},"commands":[{"cmd":"update","include":[%q],"where":"_path = '%s'","ops":[%q]}]}`,
+				test.file, test.file, test.operation,
 			)
 			response := runExec(t, root, request)
 			if response.Status != "failed" || len(response.Results) != 1 {

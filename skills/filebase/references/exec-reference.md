@@ -44,7 +44,7 @@
 
 | 错误码 | 含义 |
 | :--- | :--- |
-| `invalid_arg` | 无效的 CLI 参数或选项、缺少必填字段、字段类型错误（包括非字符串类型的 `ops` 项，定位在 `"commands[i].ops[j]"`），或 `root` 不存在、不可访问、为符号链接或既非普通文件也非目录（`at`：`"commands[i].root"`） |
+| `invalid_arg` | 无效的 CLI 参数或选项、缺少必填字段或字段类型错误（包括非字符串类型的 `ops` 项，定位在 `"commands[i].ops[j]"`） |
 | `invalid_workdir` | `--workdir` / `-C` 不存在、不可读或不是目录 |
 | `invalid_json` | 请求载荷不是合法的严格 JSON |
 | `forbidden_field` | 顶层请求、`global` 或命令中存在不允许的键 |
@@ -55,7 +55,7 @@
 | `invalid_query` | 无效的 `select`、`sort`、`limit` 或 `offset` |
 | `invalid_ops` | 操作 DSL 语法/值/选项无效，或 `rename` 路径存在包含重叠（语法错误会包含从 1 开始计数的 Unicode 字符列号） |
 | `reserved_field` | 试图修改 `_path`、`_dir`、`_name` 或 `_format` |
-| `missing_filter` | 目录级 `update` 同时缺少 `where` 与 `"all": true` |
+| `missing_filter` | `update` 同时缺少 `where` 与 `"all": true` |
 | `io_error` | 文件/目录发现、读取或原子写入失败 |
 | `parse_error` | 目标文件按其所属格式解码失败 |
 | `non_object_root` | 目标文件顶层值不是对象（仅在 `strict: true` 模式下报错） |

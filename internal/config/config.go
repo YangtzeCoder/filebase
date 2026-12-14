@@ -34,7 +34,6 @@ var allowedQueryFields = map[string]string{
 }
 
 var allowedGlobalFields = map[string]string{
-	"root":      "string",
 	"format":    "string",
 	"include":   "string_array",
 	"exclude":   "string_array",
@@ -46,8 +45,8 @@ var allowedGlobalFields = map[string]string{
 	"verbose":   "boolean",
 }
 
-// ResolvePath selects the explicit config path or the default path under root.
-func ResolvePath(workdir, root, explicit string) (string, error) {
+// ResolvePath selects the explicit config path or the default path under workdir.
+func ResolvePath(workdir, explicit string) (string, error) {
 	if workdir == "" {
 		workdir = "."
 	}
@@ -63,23 +62,7 @@ func ResolvePath(workdir, root, explicit string) (string, error) {
 		}
 		return filepath.Clean(explicit), nil
 	}
-
-	targetRoot := root
-	if targetRoot == "" {
-		targetRoot = absoluteWorkdir
-	} else {
-		targetRoot = fs.NormalizePath(targetRoot)
-		if !filepath.IsAbs(targetRoot) {
-			targetRoot = filepath.Join(absoluteWorkdir, targetRoot)
-		}
-	}
-	targetRoot = filepath.Clean(targetRoot)
-	if info, err := os.Stat(targetRoot); err == nil && !info.IsDir() {
-		targetRoot = filepath.Dir(targetRoot)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("inspect root %q: %w", targetRoot, err)
-	}
-	return filepath.Join(targetRoot, defaultDirectory, defaultFilename), nil
+	return filepath.Join(absoluteWorkdir, defaultDirectory, defaultFilename), nil
 }
 
 // DisplayPath formats a config path as a POSIX path relative to workdir when possible.

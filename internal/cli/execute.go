@@ -89,7 +89,7 @@ func executeCommand(command preparedCommand) (any, bool, error) {
 }
 
 func executeQuery(command preparedCommand) (any, bool, error) {
-	files, err := fs.Discover(command.root, command.discovery)
+	files, err := fs.Discover(command.workdir, command.discovery)
 	if err != nil {
 		queryResult := queryResult{
 			Cmd: "query", Status: "failed",
@@ -157,7 +157,7 @@ func executeQuery(command preparedCommand) (any, bool, error) {
 }
 
 func executeUpdate(command preparedCommand) (any, bool, error) {
-	files, err := fs.Discover(command.root, command.discovery)
+	files, err := fs.Discover(command.workdir, command.discovery)
 	if err != nil {
 		result := updateResult{
 			Cmd: "update", Status: "failed", DryRun: command.dryRun,
