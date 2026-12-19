@@ -1,25 +1,35 @@
 # filebase
 
-A zero-configuration, cross-platform CLI tool that treats plain-text structured files within a local directory as queryable and atomically updatable records.
+filebase 是一款零配置、跨平台的命令行工具。它将本地目录中的结构化纯文本文件视为记录，支持查询和单文件原子更新。
 
-## Language
+## 领域术语
 
-**Workspace**:
-The single project root directory in which **filebase** operates and locates its sole project configuration; all **Record** paths are expressed relative to it.
-_Avoid_: Root, target dir, base dir
+### 工作区（Workspace）
 
-**Record**:
-A single structured text file (JSON, YAML, TOML, or Markdown with **Front Matter**) inside a **Workspace** treated as a typed key-value object.
-_Avoid_: Row, item, entry
+**工作区**是 filebase 运行时使用的唯一项目根目录。filebase 在这里查找项目唯一的配置文件，所有**记录**的路径都相对于该目录表示。
 
-**Collection**:
-A logical subset of **Record** files within a **Workspace** that share a business purpose and schema, addressed by path patterns rather than separate configurations.
-_Avoid_: Table, bucket, dataset
+避免使用“根目录”（Root）、“目标目录”（target dir）或“基准目录”（base dir）来指代工作区。
 
-**Front Matter**:
-The leading YAML metadata block delimited by `---` lines in a Markdown **Record**, editable without altering the Markdown body.
-_Avoid_: Header, preamble
+### 记录（Record）
 
-**Meta Fields**:
-Read-only system-generated attributes attached to every **Record** at query time describing its **Workspace**-relative location and format.
-_Avoid_: Virtual columns, system keys
+一条**记录**对应**工作区**内的一个结构化文本文件，可以是 JSON、YAML、TOML 文件，也可以是带有**前置元数据**的 Markdown 文件。filebase 将每条记录视为一个键值对象，其中每个值都有明确的类型。
+
+避免使用“行”（Row）、“项”（item）或“条目”（entry）。
+
+### 集合（Collection）
+
+**集合**是**工作区**内一组业务用途和数据结构相同的**记录**。通过路径模式指定集合，无需为每个集合单独配置。
+
+避免使用“表”（Table）、“桶”（bucket）或“数据集”（dataset）。
+
+### 前置元数据（Front Matter）
+
+**前置元数据**是 Markdown **记录**开头的 YAML 元数据块，起止标记各为一行 `---`。修改这个区块时，Markdown 正文保持不变。
+
+避免使用“头部”（Header）或“前言”（preamble）。
+
+### 元字段（Meta Fields）
+
+查询时，系统为每条**记录**生成一组只读属性，称为**元字段**。它们描述记录相对于**工作区**的位置及其文件格式。
+
+避免使用“虚拟列”（Virtual columns）或“系统键”（system keys）。
